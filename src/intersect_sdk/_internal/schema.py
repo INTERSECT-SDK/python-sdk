@@ -14,12 +14,18 @@ from typing import (
     get_origin,
 )
 
+from intersect_sdk_common import intersect_sdk_version_string
+from intersect_sdk_common.constants import CAPABILITY_REGEX
+from intersect_sdk_common.control_plane.messages.event import (
+    EventMessageHeaders,
+)
+from intersect_sdk_common.control_plane.messages.userspace import (
+    UserspaceMessageHeaders,
+)
 from pydantic import Field, PydanticUserError, TypeAdapter
 from typing_extensions import TypeAliasType
 
-from ..constants import CAPABILITY_REGEX
 from ..service_definitions import IntersectEventDefinition
-from ..version import version_string
 from .constants import (
     BASE_RESPONSE_ATTR,
     BASE_STATUS_ATTR,
@@ -33,18 +39,15 @@ from .constants import (
 from .event_metadata import EventMetadata, definition_metadata_differences
 from .function_metadata import FunctionMetadata
 from .logger import logger
-from .messages.event import EventMessageHeaders
-from .messages.userspace import UserspaceMessageHeaders
 from .pydantic_schema_generator import GenerateTypedJsonSchema
 from .status_metadata import StatusMetadata
 from .utils import die
 
 if TYPE_CHECKING:
+    from intersect_sdk_common import HierarchyConfig, IntersectDataHandler
     from pydantic.json_schema import JsonSchemaMode
 
     from ..capability.base import IntersectBaseCapabilityImplementation
-    from ..config.shared import HierarchyConfig
-    from ..core_definitions import IntersectDataHandler
 
 ASYNCAPI_VERSION = '2.6.0'
 
@@ -625,7 +628,7 @@ def get_schema_and_functions_from_capability_implementations(
             or not re.fullmatch(CAPABILITY_REGEX, cap_name)
         ):
             die(
-                f'Invalid intersect_sdk_capability_name on capability {capability_type.__name__} - must be a non-empty string with only alphanumeric characters and hyphens (you must explicitly set this, and do so on the class and not an instance).'
+                f'Invalid intersect_sdk_capability_name on capability {capability_type.__name__} - must be a non-empty string with only alphanumeric characters and underscores (you must explicitly set this, and do so on the class and not an instance).'
             )
         if cap_name in capability_schemas:
             die(
@@ -665,7 +668,7 @@ def get_schema_and_functions_from_capability_implementations(
 
     asyncapi_spec = {
         'asyncapi': ASYNCAPI_VERSION,
-        'x-intersect-version': version_string,
+        'x-intersect-version': intersect_sdk_version_string,
         'info': {
             'title': service_name.hierarchy_string('.'),
             'description': 'INTERSECT schema',

@@ -14,53 +14,67 @@ message brokers or the data layer beyond defining credentials in their "Intersec
 Most useful definitions and typings will be found in the service_definitions module.
 """
 
-from __future__ import annotations
-
 import time
 from collections import defaultdict
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives import serialization
 from threading import Lock
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any, Literal
 from uuid import UUID, uuid1, uuid3, uuid4
 
-from pydantic import ConfigDict, ValidationError, validate_call
-from pydantic_core import PydanticSerializationError
-from typing_extensions import Self, final
-
-from ._internal.control_plane.control_plane_manager import (
+from intersect_sdk_common import (
     ControlPlaneManager,
+    DataPlaneManager,
+    HierarchyConfig,
+    IntersectApplicationError,
+    IntersectDataHandler,
+    IntersectError,
+    intersect_sdk_version_string,
+    resolve_user_version,
 )
-from ._internal.data_plane.data_plane_manager import DataPlaneManager
+
 from ._internal.encryption import intersect_payload_decrypt, intersect_payload_encrypt
 from ._internal.encryption.models import IntersectEncryptionPublicKey
-from ._internal.exceptions import IntersectApplicationError, IntersectError
 from ._internal.generic_serializer import GENERIC_MESSAGE_SERIALIZER
 from ._internal.interfaces import IntersectEventObserver
 from ._internal.logger import logger
-from ._internal.messages.event import (
+
+from intersect_sdk_common.control_plane.messages.event import (
     create_event_message_headers,
     validate_event_message_headers,
 )
-from ._internal.messages.lifecycle import LifecycleType, create_lifecycle_message_headers
-from ._internal.messages.userspace import (
+from intersect_sdk_common.control_plane.messages.lifecycle import (
+    LifecycleType,
+    create_lifecycle_message_headers,
+)
+from intersect_sdk_common.control_plane.messages.userspace import (
     UserspaceMessageHeaders,
     create_userspace_message_headers,
     validate_userspace_message_headers,
 )
-from ._internal.schema import get_schema_and_functions_from_capability_implementations
+from pydantic import ConfigDict, ValidationError, validate_call
+from pydantic_core import PydanticSerializationError
+from typing_extensions import Self, final
+
+from ._internal.function_metadata import FunctionMetadata
+from ._internal.generic_serializer import GENERIC_MESSAGE_SERIALIZER
+from ._internal.interfaces import IntersectEventObserver
+from ._internal.logger import logger
+from ._internal.schema import (
+    get_schema_and_functions_from_capability_implementations,
+)
+from ._internal.service_queue_name import get_service_queue_name
 from ._internal.stoppable_thread import StoppableThread
 from ._internal.utils import die, send_os_signal
-from ._internal.version_resolver import resolve_user_version
 from .capability.base import IntersectBaseCapabilityImplementation
-from .capability.universal_capability.universal_capability import IntersectSdkCoreCapability
+from .capability.universal_capability.universal_capability import (
+    IntersectSdkCoreCapability,
+)
 from .client_callback_definitions import (
     INTERSECT_CLIENT_EVENT_CALLBACK_TYPE,
 )
 from .config.service import IntersectServiceConfig
-from .config.shared import HierarchyConfig
-from .core_definitions import IntersectDataHandler
 from .exceptions import IntersectCapabilityError
 from .service_callback_definitions import (
     INTERSECT_SERVICE_RESPONSE_CALLBACK_TYPE,
@@ -70,10 +84,6 @@ from .shared_callback_definitions import (
     INTERSECT_RESPONSE_VALUE,
     IntersectDirectMessageParams,
 )
-from .version import version_string
-
-if TYPE_CHECKING:
-    from ._internal.function_metadata import FunctionMetadata
 
 
 @final
@@ -120,7 +130,12 @@ class IntersectService(IntersectEventObserver):
         """
 
         RequestState = Literal[
-            'unhandled', 'sending', 'sent', 'received', 'processing', 'finalized'
+            'unhandled',
+            'sending',
+            'sent',
+            'received',
+            'processing',
+            'finalized',
         ]
         """
         - unhandled = message has not been sent yet
@@ -306,10 +321,16 @@ class IntersectService(IntersectEventObserver):
         )
         # our userspace queue should be able to survive shutdown
         self._control_plane_manager.add_subscription_channel(
-            self._service_channel_name, {self._handle_service_message}, persist=True
+            self._service_channel_name,
+            {self._handle_service_message},
+            persist=True,
+            queue_name=get_service_queue_name(self._service_channel_name),
         )
         self._control_plane_manager.add_subscription_channel(
-            self._client_channel_name, {self._handle_client_message}, persist=True
+            self._client_channel_name,
+            {self._handle_client_message},
+            persist=True,
+            queue_name=get_service_queue_name(self._client_channel_name),
         )
 
         # Generate a key pair for encryption
@@ -589,10 +610,14 @@ class IntersectService(IntersectEventObserver):
         hierarchy = service.hierarchy_string('.')
         self._svc2svc_events[hierarchy][f'{capability_name}.{event_name}'].add(response_handler)
 
+        event_channel_name = (
+            f'{service.hierarchy_string("/")}/events/{capability_name}/{event_name}'
+        )
         self._control_plane_manager.add_subscription_channel(
-            f'{service.hierarchy_string("/")}/events/{capability_name}/{event_name}',
+            event_channel_name,
             {self._svc2svc_event_callback},
             persist=True,
+            queue_name=get_service_queue_name(event_channel_name),
         )
 
     def _svc2svc_event_callback(
@@ -708,7 +733,7 @@ class IntersectService(IntersectEventObserver):
             del extreq
         self._external_requests_lock.release_lock()
 
-    def _process_external_request(self, extreq: IntersectService._ExternalRequest) -> None:
+    def _process_external_request(self, extreq: _ExternalRequest) -> None:
         if extreq.request_state == 'unhandled':
             # use temporary intermediate state to avoid sending message twice
             extreq.request_state = 'sending'
@@ -774,7 +799,10 @@ class IntersectService(IntersectEventObserver):
             )
 
     def _handle_service_message_inner(
-        self, payload: bytes, content_type: str, headers: UserspaceMessageHeaders
+        self,
+        payload: bytes,
+        content_type: str,
+        headers: UserspaceMessageHeaders,
     ) -> tuple[bytes, str, dict[str, str]] | None:
         """Main logic for handling a userspace message, minus all broker logic.
 
@@ -793,7 +821,7 @@ class IntersectService(IntersectEventObserver):
             return None
         if not resolve_user_version(headers.sdk_version, headers.source, headers.data_handler):
             return (
-                f'SDK version incompatibility. Service version: {version_string} . Sender version: {headers.sdk_version}'.encode(),
+                f'SDK version incompatibility. Service version: {intersect_sdk_version_string} . Sender version: {headers.sdk_version}'.encode(),
                 'text/plain',
                 self._make_error_message_headers(headers),
             )
@@ -804,24 +832,40 @@ class IntersectService(IntersectEventObserver):
         if operation_meta is None:
             err_msg = f'Tried to call non-existent operation {operation}'
             logger.debug(err_msg)
-            return (err_msg.encode(), 'text/plain', self._make_error_message_headers(headers))
+            return (
+                err_msg.encode(),
+                'text/plain',
+                self._make_error_message_headers(headers),
+            )
 
         if operation_meta.request_content_type != content_type:
             err_msg = f'For operation {operation}, request content type {content_type} differs from actual content type {operation_meta.request_content_type}'
             logger.debug(err_msg)
-            return (err_msg.encode(), 'text/plain', self._make_error_message_headers(headers))
+            return (
+                err_msg.encode(),
+                'text/plain',
+                self._make_error_message_headers(headers),
+            )
 
         if self._function_keys & operation_meta.shutdown_keys:
             err_msg = f"Function '{operation}' is currently not available for use."
             logger.error(err_msg)
-            return (err_msg.encode(), 'text/plain', self._make_error_message_headers(headers))
+            return (
+                err_msg.encode(),
+                'text/plain',
+                self._make_error_message_headers(headers),
+            )
 
         operation_capability, operation_method = operation.split('.')
         target_capability = self._get_capability(operation_capability)
         if target_capability is None:
             err_msg = f"Could not locate service capability providing '{operation_capability}' for operation {operation}."
             logger.error(err_msg)
-            return (err_msg.encode(), 'text/plain', self._make_error_message_headers(headers))
+            return (
+                err_msg.encode(),
+                'text/plain',
+                self._make_error_message_headers(headers),
+            )
 
         # THREE: GET DATA FROM APPROPRIATE DATA STORE
         try:
@@ -859,7 +903,10 @@ class IntersectService(IntersectEventObserver):
         try:
             # FIVE: CALL USER FUNCTION AND GET MESSAGE
             response = self._call_user_function(
-                target_capability, operation_method, operation_meta, request_params
+                target_capability,
+                operation_method,
+                operation_meta,
+                request_params,
             )
             # SIX: SEND DATA TO APPROPRIATE DATA STORE
             response_data_handler = operation_meta.response_data_transfer_handler
@@ -923,7 +970,7 @@ class IntersectService(IntersectEventObserver):
             )
             return
 
-        extreq = self._get_external_request(headers.message_id)
+        extreq = self._get_external_request(headers.request_id)
         if extreq is not None:
             error_msg: str | None = None
             if (
@@ -1068,7 +1115,11 @@ class IntersectService(IntersectEventObserver):
         logger.debug(f'Sending client message:\n{headers}')
         request_channel = f'{params.destination.replace(".", "/")}/request'
         self._control_plane_manager.publish_message(
-            request_channel, request_payload, params.content_type, headers, persist=True
+            request_channel,
+            request_payload,
+            params.content_type,
+            headers,
+            persist=True,
         )
         return True
 
@@ -1226,7 +1277,9 @@ class IntersectService(IntersectEventObserver):
 
         try:
             response_payload = self._data_plane_manager.outgoing_message_data_handler(
-                response, event_meta.content_type, event_meta.data_transfer_handler
+                response,
+                event_meta.content_type,
+                event_meta.data_transfer_handler,
             )
         except IntersectError:
             # error should already be logged from the outgoing_message_data_handler function
@@ -1278,7 +1331,11 @@ class IntersectService(IntersectEventObserver):
         # Lifecycle messages are meant to be short-lived, only the latest message has any usage for systems uninterested in logging,
         # and queues will be regularly polled about these. Do not persist them.
         self._control_plane_manager.publish_message(
-            self._lifecycle_channel_name, payload, 'application/json', headers, persist=False
+            self._lifecycle_channel_name,
+            payload,
+            'application/json',
+            headers,
+            persist=False,
         )
 
     def _status_retrieval_fn(self, fail_harshly: bool) -> dict[str, Any]:
