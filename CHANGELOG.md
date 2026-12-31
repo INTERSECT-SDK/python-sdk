@@ -2,6 +2,20 @@
 
 We follow [Common Changelog](https://common-changelog.org/) formatting for this document.
 
+## Unreleased
+
+_If you are upgrading: please see [`UPGRADING.md`](UPGRADING.md)._
+
+### Changed
+
+- Services and Clients obtain their broker and data store configuration from the Registry Service, and will ask for new credentials if the broker rejects the current ones ([issue](https://github.com/INTERSECT-SDK/python-sdk/issues/31))
+- The address of a Service is now `<SYSTEM NAME>/<SERVICE NAME>`
+- Upgrade `intersect-sdk-common` to 0.10
+
+### Removed
+
+- Removed `HierarchyConfig`, and the broker and data store options of `IntersectServiceConfig` and `IntersectClientConfig`
+
 ## [0.9.3] - 2026-06-23
 
 Fixes a regression introduced by previous version, while keeping its fix in place

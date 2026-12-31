@@ -41,7 +41,7 @@ class IntersectDirectMessageParams(BaseModel):
 
     destination: Annotated[str, Field(pattern=SYSTEM_OF_SYSTEM_REGEX)]
     """
-    The destination string. You'll need to know the system-of-system representation of the Service.
+    The address of the Service: `<SYSTEM NAME>/<SERVICE NAME>`. The name of the system is shown on the Registry Service.
 
     Note that this should match what you would see in the schema.
     """
@@ -80,7 +80,7 @@ class IntersectEventMessageParams(BaseModel):
     """Public facing properties of events the Client/Service wants to listen to."""
 
     hierarchy: Annotated[str, Field(pattern=SYSTEM_OF_SYSTEM_REGEX)]
-    """The full hierarchy (org.facility.system.subsystem.service) that we want to listen to."""
+    """The address of the Service we want to listen to: `<SYSTEM NAME>/<SERVICE NAME>`."""
 
     capability_name: Annotated[str, Field(pattern=CAPABILITY_REGEX)]
     """Name of the capability you want to listen to events from"""

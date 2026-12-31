@@ -2,8 +2,7 @@ import datetime
 
 from pydantic import BaseModel
 
-from intersect_sdk import HierarchyConfig
-
+SERVICE_NAME = 'fastapi-service'
 CAPABILITY_NAME = 'fastapi_sample_capability'
 EVENT_NAME = 'fastapi_event'
 
@@ -29,15 +28,4 @@ def do_mock_compute(input_value: MockInputType) -> MockOutputType:
     return MockOutputType(
         computed_value=(input_value.param_1 + input_value.param_2 * input_value.param_3),
         parse_time=datetime.datetime.now(datetime.timezone.utc),
-    )
-
-
-def get_service_hierarchy() -> HierarchyConfig:
-    """Shared hierarchy."""
-    return HierarchyConfig(
-        organization='fastapi-organization',
-        facility='fastapi-facility',
-        system='fastapi-system',
-        subsystem='fastapi-subsystem',
-        service='fastapi-service',
     )

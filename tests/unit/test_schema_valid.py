@@ -16,7 +16,7 @@ from intersect_sdk._internal.schema import (
     get_schema_and_functions_from_capability_implementations,
 )
 from tests.fixtures.example_schema import (
-    FAKE_HIERARCHY_CONFIG,
+    TEST_ADDRESS,
     DummyCapabilityImplementation,
 )
 
@@ -58,7 +58,7 @@ def test_minimal_intersect_annotations() -> None:
             CapWithMessage,
             CapWithStatus,
         ],
-        FAKE_HIERARCHY_CONFIG,
+        TEST_ADDRESS,
     )
     # this will also include the universal capability
     assert len(schemas['capabilities']) == 4
@@ -72,7 +72,7 @@ def test_schema_comparison():
         expected_schema = json.load(f)
     actual_schema = get_schema_from_capability_implementations(
         [DummyCapabilityImplementation],
-        FAKE_HIERARCHY_CONFIG,
+        TEST_ADDRESS,
     )
     assert expected_schema == actual_schema
 
@@ -81,7 +81,7 @@ def test_verify_status_fn() -> None:
     # NOTE: this construction will not include the default intersect_sdk capability, however this is an internal function which is normally only called after that capability is injected
     (schema, function_map, _, status_list) = (
         get_schema_and_functions_from_capability_implementations(
-            [DummyCapabilityImplementation], FAKE_HIERARCHY_CONFIG, set()
+            [DummyCapabilityImplementation], TEST_ADDRESS, set()
         )
     )
 
@@ -113,7 +113,7 @@ def test_verify_attributes():
         _,
         _,
     ) = get_schema_and_functions_from_capability_implementations(
-        [DummyCapabilityImplementation], FAKE_HIERARCHY_CONFIG, set()
+        [DummyCapabilityImplementation], TEST_ADDRESS, set()
     )
     # test defaults
     assert (
@@ -154,7 +154,7 @@ def test_multiple_status_functions_across_capabilities() -> None:
         def status_function_2(self) -> str: ...
 
     schema = get_schema_from_capability_implementations(
-        [CapabilityName1, CapabilityName2], FAKE_HIERARCHY_CONFIG
+        [CapabilityName1, CapabilityName2], TEST_ADDRESS
     )
 
     assert len(schema['capabilities']) == 3
@@ -178,7 +178,7 @@ def test_single_discriminator() -> None:
         @intersect_message()
         def myfunc(self, param: UnionType) -> str: ...
 
-    schema = get_schema_from_capability_implementations([Capability], FAKE_HIERARCHY_CONFIG)
+    schema = get_schema_from_capability_implementations([Capability], TEST_ADDRESS)
     assert sorted(schema['components']['schemas'].keys()) == [
         'IntersectCoreStatus',
         'Model',

@@ -4,7 +4,6 @@ import logging
 from typing import ClassVar
 
 from intersect_sdk import (
-    HierarchyConfig,
     IntersectBaseCapabilityImplementation,
     IntersectDirectMessageParams,
     IntersectEventDefinition,
@@ -36,7 +35,7 @@ class ExampleServiceOneCapabilityImplementation(IntersectBaseCapabilityImplement
     def pass_text_to_service_2(self, text: str) -> None:
         """Takes in a string parameter and sends it to service 2."""
         msg_to_send = IntersectDirectMessageParams(
-            destination='example-organization.example-facility.example-system.example-subsystem.service-two',
+            destination='example-system/service-two',
             operation='ServiceTwo.test_service',
             payload=text,
         )
@@ -50,7 +49,7 @@ class ExampleServiceOneCapabilityImplementation(IntersectBaseCapabilityImplement
 
         # verify that we can call the service multiple times
         msg_to_send = IntersectDirectMessageParams(
-            destination='example-organization.example-facility.example-system.example-subsystem.service-two',
+            destination='example-system/service-two',
             operation='ServiceTwo.test_service',
             payload='Final Verification',
         )
@@ -67,23 +66,11 @@ class ExampleServiceOneCapabilityImplementation(IntersectBaseCapabilityImplement
 
 if __name__ == '__main__':
     from_config_file = {
-        'brokers': [
-            {
-                'username': 'intersect_username',
-                'password': 'intersect_password',
-                'port': 1883,
-                'protocol': 'mqtt5.0',
-            },
-        ],
+        'registry_service_url': 'http://localhost:8001',
+        'api_key': 'example-service-key',
     }
     config = IntersectServiceConfig(
-        hierarchy=HierarchyConfig(
-            organization='example-organization',
-            facility='example-facility',
-            system='example-system',
-            subsystem='example-subsystem',
-            service='service-one',
-        ),
+        service_name='service-one',
         status_interval=30.0,
         **from_config_file,
     )

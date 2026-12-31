@@ -11,7 +11,6 @@ if TYPE_CHECKING:
 
     from .._internal.interfaces import IntersectEventObserver
     from ..client_callback_definitions import INTERSECT_CLIENT_EVENT_CALLBACK_TYPE
-    from ..config.shared import HierarchyConfig
     from ..service_callback_definitions import (
         INTERSECT_SERVICE_RESPONSE_CALLBACK_TYPE,
     )
@@ -148,7 +147,7 @@ class IntersectBaseCapabilityImplementation:
     @final
     def intersect_sdk_listen_for_service_event(
         self,
-        service: HierarchyConfig,
+        service: str,
         capability_name: str,
         event_name: str,
         response_handler: INTERSECT_CLIENT_EVENT_CALLBACK_TYPE,
@@ -158,7 +157,7 @@ class IntersectBaseCapabilityImplementation:
         Note: You should generally NOT call this function until after you have initialized the IntersectService class.
 
         Params:
-          - service: The system-of-system hierarchy which points to the specific service
+          - service: address of the service we want to talk to: `<SYSTEM NAME>/<SERVICE NAME>`
           - capability_name: name of capability on the other service which will fire off the event
           - event_name: The name of the event we want to listen for
           - response_handler: callback for how to handle the reception of an event

@@ -21,7 +21,7 @@ def get_event_message_params(png: str) -> IntersectEventMessageParams:
     We always want to pass in a new object; don't mutate a persistent object.
     """
     return IntersectEventMessageParams(
-        hierarchy=f'p-ng-organization.p-ng-facility.p-ng-system.p-ng-subsystem.{png}-service',
+        hierarchy=f'example-system/{png}-service',
         capability_name=png,
         event_name=png,
     )
@@ -75,14 +75,8 @@ class SampleOrchestrator:
 
 if __name__ == '__main__':
     from_config_file = {
-        'brokers': [
-            {
-                'username': 'intersect_username',
-                'password': 'intersect_password',
-                'port': 5672,
-                'protocol': 'amqp0.9.1',
-            },
-        ],
+        'registry_service_url': 'http://localhost:8002',
+        'api_key': 'example-client-key',
     }
 
     # we initially only listen for ping service events,

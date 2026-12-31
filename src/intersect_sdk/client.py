@@ -16,7 +16,6 @@ from uuid import uuid4
 from intersect_sdk_common import (
     ControlPlaneManager,
     DataPlaneManager,
-    HierarchyConfig,
     IntersectError,
     resolve_user_version,
 )
@@ -35,6 +34,7 @@ from intersect_sdk._internal.generic_serializer import (
 )
 
 from ._internal.logger import logger
+from ._internal.registry_service import RegistryServiceError, get_client_config
 from ._internal.utils import die, send_os_signal
 from .client_callback_definitions import (
     INTERSECT_CLIENT_EVENT_CALLBACK_TYPE,
@@ -106,27 +106,35 @@ class IntersectClient:
         self._sent_initial_messages = False
         self._terminate_after_initial_messages = config.terminate_after_initial_messages
 
-        # use a fake hierarchy so that backing service logic utilizes the same API
-        self._hierarchy = HierarchyConfig(
-            service=f'tmp-{uuid4()!s}',
-            system=config.system,
-            facility=config.facility,
-            organization=config.organization,
-        )
+        try:
+            intersect_config = get_client_config(config.registry_service_url, config.api_key)
+        except RegistryServiceError as e:
+            die(str(e))
+        system_name = intersect_config.broker.system_name
+        self._system_name = system_name
+        # this is a temporary name which the registry service generated for us
+        self._client_name = intersect_config.service_name
+        self._address = f'{system_name}/{self._client_name}'
 
-        self._data_plane_manager = DataPlaneManager(self._hierarchy, config.data_stores)
+        self._data_plane_manager = DataPlaneManager(
+            system_name, self._client_name, intersect_config.data_stores
+        )
         self._control_plane_manager = ControlPlaneManager(
-            control_configs=config.brokers,
+            control_configs=[intersect_config.broker],
+            # if the credentials get rotated, keep our name, since Services may be about to respond to it
+            get_refreshed_config=lambda _system_name: (
+                get_client_config(config.registry_service_url, config.api_key).broker
+            ),
         )
         if not config.terminate_after_initial_messages:
             # we only SUBSCRIBE to this channel, and we only need to register it if we have a user callback in the first place
             if user_callback:
                 # Do not persist, as we use the temporary client information to build this.
                 self._control_plane_manager.add_subscription_channel(
-                    f'{self._hierarchy.hierarchy_string("/")}/response',
+                    f'{self._address}/response',
                     {self._handle_userspace_message},
                     persist=False,
-                    queue_name=self._hierarchy.service,
+                    queue_name=self._client_name,
                 )
             if event_callback:
                 # Do not persist, as event messages are meant to be short-lived.
@@ -135,10 +143,10 @@ class IntersectClient:
                     service
                 ) in config.initial_message_event_config.services_to_start_listening_for_events:
                     self._control_plane_manager.add_subscription_channel(
-                        f'{service.hierarchy.replace(".", "/")}/events/{service.capability_name}/{service.event_name}',
+                        f'{service.hierarchy}/events/{service.capability_name}/{service.event_name}',
                         {self._handle_event_message},
                         persist=False,
-                        queue_name=self._hierarchy.service,
+                        queue_name=self._client_name,
                     )
         self._user_callback = user_callback
         self._event_callback = event_callback
@@ -245,7 +253,7 @@ class IntersectClient:
 
         # ONE: HANDLE CORE COMPAT ISSUES
         # is this first branch necessary? May not be in the future
-        if self._hierarchy.hierarchy_string('.') != headers.destination or not resolve_user_version(
+        if self._address != headers.destination or not resolve_user_version(
             headers.sdk_version, headers.source, headers.data_handler
         ):
             # NOTE
@@ -254,6 +262,10 @@ class IntersectClient:
             # A client should also know enough about service SDK versions to know if
             # it's even possible to try to send messages between them.
             send_os_signal()
+            return
+
+        if headers.message_state not in ('COMPLETE', 'ERROR'):
+            logger.debug('Request %s is still in progress', headers.request_id)
             return
 
         # TWO: GET DATA FROM APPROPRIATE DATA STORE AND DESERIALIZE IT
@@ -285,7 +297,7 @@ class IntersectClient:
             user_function_return = self._user_callback(
                 headers.source,
                 headers.operation_id,
-                headers.has_error,
+                headers.message_state == 'ERROR',
                 request_params,
             )  # type: ignore[misc]
             # mypy note: when we are in this function, we know that the callback has been defined
@@ -388,14 +400,14 @@ class IntersectClient:
         if self._event_callback:
             for add_event in validated_result.services_to_start_listening_for_events:
                 self._control_plane_manager.add_subscription_channel(
-                    f'{add_event.hierarchy.replace(".", "/")}/events/{add_event.capability_name}/{add_event.event_name}',
+                    f'{add_event.hierarchy}/events/{add_event.capability_name}/{add_event.event_name}',
                     {self._handle_event_message},
-                    queue_name=self._hierarchy.service,
+                    queue_name=self._client_name,
                     persist=False,
                 )
             for remove_event in validated_result.services_to_stop_listening_for_events:
                 self._control_plane_manager.remove_subscription_channel(
-                    f'{remove_event.hierarchy.replace(".", "/")}/events/{remove_event.capability_name}/{remove_event.event_name}'
+                    f'{remove_event.hierarchy}/events/{remove_event.capability_name}/{remove_event.event_name}'
                 )
 
         # sending userspace messages without the callback is okay, we just won't get the response
@@ -429,7 +441,7 @@ class IntersectClient:
 
         # THREE: SEND MESSAGE
         headers = create_userspace_message_headers(
-            source=self._hierarchy.hierarchy_string('.'),
+            source=self._address,
             destination=params.destination,
             data_handler=params.data_handler,
             operation_id=params.operation,
@@ -437,10 +449,15 @@ class IntersectClient:
             request_id=uuid4(),
         )
         logger.debug(f'Send userspace message:\n{headers}')
-        channel = f'{params.destination.replace(".", "/")}/request'
+        channel = f'{params.destination}/request'
         # WARNING: If both the Service and the Client drop, the Service will execute the command
         # but cannot communicate the response to the Client.
         # in experiment controllers or production, you'll want to set persist to True
-        self._control_plane_manager.publish_message(
-            channel, payload, params.content_type, headers, persist=False
+        self._control_plane_manager.publish_message_single(
+            channel,
+            payload,
+            params.content_type,
+            headers,
+            persist=False,
+            system_name=self._system_name,
         )

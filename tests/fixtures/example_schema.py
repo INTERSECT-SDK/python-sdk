@@ -34,7 +34,6 @@ from pydantic_core import PydanticCustomError, Url
 from typing_extensions import TypeAliasType, TypedDict
 
 from intersect_sdk import (
-    HierarchyConfig,
     IntersectBaseCapabilityImplementation,
     IntersectCapabilityError,
     IntersectDataHandler,
@@ -43,13 +42,9 @@ from intersect_sdk import (
     intersect_status,
 )
 
-FAKE_HIERARCHY_CONFIG = HierarchyConfig(
-    organization='test',
-    facility='test',
-    system='test',
-    subsystem='test',
-    service='test',
-)
+TEST_SYSTEM = 'example-system'
+TEST_SERVICE = 'test-service'
+TEST_ADDRESS = f'{TEST_SYSTEM}/{TEST_SERVICE}'
 
 
 # taken from https://docs.pydantic.dev/2.3/usage/types/custom/#named-type-aliases
@@ -652,7 +647,7 @@ if __name__ == '__main__':
     from intersect_sdk import get_schema_from_capability_implementations
 
     schema = get_schema_from_capability_implementations(
-        [DummyCapabilityImplementation], FAKE_HIERARCHY_CONFIG
+        [DummyCapabilityImplementation], TEST_ADDRESS
     )
     # have user redirect stdout instead of forcing a file location
     print(json.dumps(schema, indent=2))  # noqa: T201

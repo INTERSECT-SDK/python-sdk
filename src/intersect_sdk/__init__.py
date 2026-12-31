@@ -17,7 +17,6 @@ if TYPE_CHECKING:
         ControlProvider,
         DataStoreConfig,
         DataStoreConfigMap,
-        HierarchyConfig,
         IntersectDataHandler,
         IntersectMimeType,
         intersect_sdk_version_info,
@@ -63,7 +62,6 @@ __all__ = (
     'ControlProvider',
     'DataStoreConfig',
     'DataStoreConfigMap',
-    'HierarchyConfig',
     'IntersectBaseCapabilityImplementation',
     'IntersectCapabilityError',
     'IntersectClient',
@@ -96,7 +94,6 @@ __lazy_imports = {
     'ControlProvider': ('intersect_sdk_common', '.'),
     'DataStoreConfig': ('intersect_sdk_common', '.'),
     'DataStoreConfigMap': ('intersect_sdk_common', '.'),
-    'HierarchyConfig': ('intersect_sdk_common', '.'),
     # COMMON: version
     'intersect_sdk_version_info': ('intersect_sdk_common', '.'),
     'intersect_sdk_version_string': ('intersect_sdk_common', '.'),

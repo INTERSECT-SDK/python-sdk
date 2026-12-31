@@ -21,15 +21,15 @@ from intersect_sdk import (
 from .app.shared import (
     CAPABILITY_NAME,
     EVENT_NAME,
+    SERVICE_NAME,
     MockInputType,
     MockOutputType,
-    get_service_hierarchy,
 )
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-server_hierarchy = get_service_hierarchy()
+service_address = f'example-system/{SERVICE_NAME}'
 
 
 class SampleOrchestrator:
@@ -107,27 +107,21 @@ if __name__ == '__main__':
     poster = Poster(server_uri, args.wait_time)
 
     from_config_file = {
-        'brokers': [
-            {
-                'username': 'intersect_username',
-                'password': 'intersect_password',
-                'port': 5672,
-                'protocol': 'amqp0.9.1',
-            },
-        ],
+        'registry_service_url': 'http://localhost:8002',
+        'api_key': 'example-client-key',
     }
 
     # Listen for an event on the exposed service
     events = [
         IntersectEventMessageParams(
-            hierarchy=server_hierarchy.hierarchy_string('.'),
+            hierarchy=service_address,
             capability_name=CAPABILITY_NAME,
             event_name=EVENT_NAME,
         )
     ]
     initial_messages = [
         IntersectDirectMessageParams(
-            destination=server_hierarchy.hierarchy_string('.'),
+            destination=service_address,
             operation=f'{CAPABILITY_NAME}.intersect_request',
             payload=generate_mock_input(),
         )

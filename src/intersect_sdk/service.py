@@ -24,7 +24,6 @@ from uuid import UUID, uuid1, uuid3, uuid4
 from intersect_sdk_common import (
     ControlPlaneManager,
     DataPlaneManager,
-    HierarchyConfig,
     IntersectApplicationError,
     IntersectDataHandler,
     IntersectError,
@@ -52,6 +51,7 @@ from ._internal.function_metadata import FunctionMetadata
 from ._internal.generic_serializer import GENERIC_MESSAGE_SERIALIZER
 from ._internal.interfaces import IntersectEventObserver
 from ._internal.logger import logger
+from ._internal.registry_service import RegistryServiceError, get_service_config
 from ._internal.schema import (
     get_schema_and_functions_from_capability_implementations,
 )
@@ -201,15 +201,30 @@ class IntersectService(IntersectEventObserver):
         # this is called here in case a user created the object using "IntersectServiceConfig.model_construct()" to skip validation
         config = IntersectServiceConfig.model_validate(config)
 
+        capability_types = [c.__class__ for c in self.capabilities]
+        # before contacting any other system, make sure that the schema is valid
+        get_schema_and_functions_from_capability_implementations(
+            capability_types, address=config.service_name, excluded_data_handlers=set()
+        )
+
+        try:
+            intersect_config = get_service_config(
+                config.registry_service_url, config.api_key, config.service_name
+            )
+        except RegistryServiceError as e:
+            die(str(e))
+        system_name = intersect_config.broker.system_name
+        self._address = f'{system_name}/{config.service_name}'
+
         (
             schema,
             function_map,
             event_map,
             status_list,
         ) = get_schema_and_functions_from_capability_implementations(
-            [c.__class__ for c in self.capabilities],
-            service_name=config.hierarchy,
-            excluded_data_handlers=config.data_stores.get_missing_data_store_types(),
+            capability_types,
+            address=self._address,
+            excluded_data_handlers=intersect_config.data_stores.get_missing_data_store_types(),
         )
         self._schema = schema
         """
@@ -248,8 +263,9 @@ class IntersectService(IntersectEventObserver):
         concurrency issues.
         """
 
-        self._hierarchy = config.hierarchy
-        self._uuid = uuid3(uuid1(), config.hierarchy.hierarchy_string('.'))
+        self._system_name = system_name
+        self._service_name = config.service_name
+        self._uuid = uuid3(uuid1(), self._address)
 
         # for service-to-service requests where this service is the client
         self._campaign_id = uuid4()
@@ -271,7 +287,7 @@ class IntersectService(IntersectEventObserver):
         i.e.
 
         {
-          "org.fac.sys1.subsys.service": {
+          "system/service": {
             "CAP_NAME.event_name_1": [
               # user_function_1,
               # user_function_2
@@ -296,32 +312,39 @@ class IntersectService(IntersectEventObserver):
             ]
         ] = []
 
-        self._data_plane_manager = DataPlaneManager(self._hierarchy, config.data_stores)
+        self._data_plane_manager = DataPlaneManager(
+            system_name, config.service_name, intersect_config.data_stores
+        )
         # we PUBLISH messages on this channel
-        self._lifecycle_channel_name = f'{config.hierarchy.hierarchy_string("/")}/lifecycle'
+        self._lifecycle_channel_name = f'{self._address}/lifecycle'
         # we PUBLISH event messages on channels DERIVED from this
-        # `${HIERACRCHY_STRING}/events/${CAPABILITY_NAME}/${EVENT_NAME}`
-        self._events_channel_name = f'{config.hierarchy.hierarchy_string("/")}/events'
+        # `${SYSTEM_NAME}/${SERVICE_NAME}/events/${CAPABILITY_NAME}/${EVENT_NAME}`
+        self._events_channel_name = f'{self._address}/events'
         # we SUBSCRIBE to messages on this channel to receive requests
-        self._service_channel_name = f'{config.hierarchy.hierarchy_string("/")}/request'
+        self._service_channel_name = f'{self._address}/request'
         # we SUBSCRIBE to messages on this channel to receive responses
-        self._client_channel_name = f'{config.hierarchy.hierarchy_string("/")}/response'
+        self._client_channel_name = f'{self._address}/response'
 
         self._control_plane_manager = ControlPlaneManager(
-            control_configs=config.brokers,
+            control_configs=[intersect_config.broker],
+            get_refreshed_config=lambda _system_name: (
+                get_service_config(
+                    config.registry_service_url, config.api_key, config.service_name
+                ).broker
+            ),
         )
         # our userspace queue should be able to survive shutdown
         self._control_plane_manager.add_subscription_channel(
             self._service_channel_name,
             {self._handle_service_message},
             persist=True,
-            queue_name=get_service_queue_name(self._service_channel_name),
+            queue_name=get_service_queue_name(config.service_name, 'request'),
         )
         self._control_plane_manager.add_subscription_channel(
             self._client_channel_name,
             {self._handle_client_message},
             persist=True,
-            queue_name=get_service_queue_name(self._client_channel_name),
+            queue_name=get_service_queue_name(config.service_name, 'response'),
         )
 
     def _get_capability(self, target: str) -> IntersectBaseCapabilityImplementation | None:
@@ -567,7 +590,7 @@ class IntersectService(IntersectEventObserver):
     @validate_call(config=ConfigDict(revalidate_instances='always'))
     def register_event(
         self,
-        service: HierarchyConfig,
+        service: str,
         capability_name: str,
         event_name: str,
         response_handler: INTERSECT_CLIENT_EVENT_CALLBACK_TYPE,
@@ -575,22 +598,19 @@ class IntersectService(IntersectEventObserver):
         """Begin subscribing to events from a different Service.
 
         Params:
-          - service: HierarchyConfig of the service we want to talk to
+          - service: address of the service we want to talk to: `<SYSTEM NAME>/<SERVICE NAME>`
           - capability_name: name of capability which will fire off the event
           - event_name: name of event to subscribe to
           - response_handler: callback for how to handle the reception of an event
         """
-        hierarchy = service.hierarchy_string('.')
-        self._svc2svc_events[hierarchy][f'{capability_name}.{event_name}'].add(response_handler)
+        self._svc2svc_events[service][f'{capability_name}.{event_name}'].add(response_handler)
 
-        event_channel_name = (
-            f'{service.hierarchy_string("/")}/events/{capability_name}/{event_name}'
-        )
+        event_channel_name = f'{service}/events/{capability_name}/{event_name}'
         self._control_plane_manager.add_subscription_channel(
             event_channel_name,
             {self._svc2svc_event_callback},
             persist=True,
-            queue_name=get_service_queue_name(event_channel_name),
+            queue_name=get_service_queue_name(self._service_name, 'events'),
         )
 
     def _svc2svc_event_callback(
@@ -753,18 +773,19 @@ class IntersectService(IntersectEventObserver):
                 response_payload, response_content_type, response_headers = response
                 logger.debug(
                     'Send %s message:\n%s',
-                    'error' if response_headers['has_error'] else 'userspace',
+                    'error' if response_headers['message_state'] == 'ERROR' else 'userspace',
                     response_headers,
                 )
-                response_channel = f'{headers.source.replace(".", "/")}/response'
+                response_channel = f'{headers.source}/response'
                 # Persistent userspace messages may be useful for orchestration.
                 # Persistence will not hurt anything.
-                self._control_plane_manager.publish_message(
+                self._control_plane_manager.publish_message_single(
                     response_channel,
                     response_payload,
                     response_content_type,
                     response_headers,
                     persist=True,
+                    system_name=self._system_name,
                 )
         except ValidationError as e:
             logger.warning(
@@ -790,7 +811,7 @@ class IntersectService(IntersectEventObserver):
         """
         # ONE: HANDLE CORE COMPAT ISSUES
         # is this first branch necessary? May not be in the future
-        if self._hierarchy.hierarchy_string('.') != headers.destination:
+        if self._address != headers.destination:
             return None
         if not resolve_user_version(headers.sdk_version, headers.source, headers.data_handler):
             return (
@@ -923,6 +944,10 @@ class IntersectService(IntersectEventObserver):
             )
             return
 
+        if headers.message_state not in ('COMPLETE', 'ERROR'):
+            logger.debug('Request %s is still in progress', headers.request_id)
+            return
+
         extreq = self._get_external_request(headers.request_id)
         if extreq is not None:
             error_msg: str | None = None
@@ -960,7 +985,7 @@ class IntersectService(IntersectEventObserver):
             else:
                 # success
                 extreq.response_payload = msg_payload
-                extreq.has_error = headers.has_error
+                extreq.has_error = headers.message_state == 'ERROR'
                 extreq.request_state = 'received'
         else:
             error_msg = f'No external request found for message:\n{headers}'
@@ -990,7 +1015,7 @@ class IntersectService(IntersectEventObserver):
 
         # THREE: SEND MESSAGE
         headers = create_userspace_message_headers(
-            source=self._hierarchy.hierarchy_string('.'),
+            source=self._address,
             destination=params.destination,
             data_handler=params.data_handler,
             operation_id=params.operation,
@@ -998,15 +1023,15 @@ class IntersectService(IntersectEventObserver):
             campaign_id=self._campaign_id,
         )
         logger.debug(f'Sending client message:\n{headers}')
-        request_channel = f'{params.destination.replace(".", "/")}/request'
-        self._control_plane_manager.publish_message(
+        request_channel = f'{params.destination}/request'
+        return self._control_plane_manager.publish_message_single(
             request_channel,
             request_payload,
             params.content_type,
             headers,
             persist=True,
+            system_name=self._system_name,
         )
-        return True
 
     def _call_user_function(
         self,
@@ -1171,13 +1196,13 @@ class IntersectService(IntersectEventObserver):
             return
 
         headers = create_event_message_headers(
-            source=self._hierarchy.hierarchy_string('.'),
+            source=self._address,
             capability_name=capability_name,
             data_handler=event_meta.data_transfer_handler,
             event_name=event_name,
         )
         full_events_channel_name = f'{self._events_channel_name}/{capability_name}/{event_name}'
-        self._control_plane_manager.publish_message(
+        self._control_plane_manager.publish_message_bulk(
             full_events_channel_name,
             response_payload,
             event_meta.content_type,
@@ -1202,19 +1227,19 @@ class IntersectService(IntersectEventObserver):
             operation_id=original_headers.operation_id,
             campaign_id=original_headers.campaign_id,
             request_id=original_headers.request_id,
-            has_error=True,
+            message_state='ERROR',
         )
 
     def _send_lifecycle_message(self, lifecycle_type: LifecycleType, payload: bytes) -> None:
         """Send out a lifecycle message."""
         headers = create_lifecycle_message_headers(
-            source=self._hierarchy.hierarchy_string('.'),
+            source=self._address,
             lifecycle_type=lifecycle_type,
         )
         logger.debug('Send lifecycle message \nHEADERS: %s\n\n%s', payload, headers)
         # Lifecycle messages are meant to be short-lived, only the latest message has any usage for systems uninterested in logging,
         # and queues will be regularly polled about these. Do not persist them.
-        self._control_plane_manager.publish_message(
+        self._control_plane_manager.publish_message_bulk(
             self._lifecycle_channel_name,
             payload,
             'application/json',

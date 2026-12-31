@@ -27,7 +27,9 @@ You will only need to rebuild this image if you need to add/update dependencies.
 
 A lot of INTERSECT functionality requires backing services be spun up. A quick way to do this is to use the docker-compose.yml file at the repository root to do so: `docker compose up -d`.
 
-If you don't want to use this docker-compose file, note that running a full Service or a full Client requires that you are able to connect to at least one broker (AMQP or MQTT) and at least one of _each_ data provider type (currently, just MINIO).
+This includes two [registry services](https://github.com/INTERSECT-SDK/registry-service), which provide Services and Clients with their configuration: one for MQTT (port 8001) and one for AMQP (port 8002). They use host networking; if you're using Docker Desktop, you may need to enable this in its settings.
+
+To test changes to the registry service, build its image and set the `REGISTRY_SERVICE_IMAGE` environment variable to its name before starting docker compose.
 
 ## Adding dependencies
 

@@ -40,31 +40,9 @@ To run an example, use `docker run --rm -it --network host <INTERSECT_SDK_IMAGE>
 
 ## Testing AMQP in an example
 
-By default, all examples use MQTT. To test out AMQP, change this block:
+The protocol is determined by the registry service. Most examples use the registry service on port 8001, which provides MQTT credentials.
+To test out AMQP, use the registry service on port 8002, for both the Service and the Client:
 
 ```python
-        'brokers': [
-            {
-                'username': 'intersect_username',
-                'password': 'intersect_password',
-                'port': 1883,
-                'protocol': 'mqtt5.0',
-            },
-        ],
+        'registry_service_url': 'http://localhost:8002',
 ```
-
-to this next block:
-
-```python
-        'brokers': [
-            {
-                'username': 'intersect_username',
-                'password': 'intersect_password',
-                'port': 5672,
-                'protocol': 'amqp0.9.1',
-            },
-        ],
-```
-
-You will also need to make sure you have the AMQP dependencies installed (`pip install intersect_sdk[amqp]`) in your environment.
-This will be installed by default in the provided Docker container, but may be lacking in the default virtual environment.

@@ -2,8 +2,7 @@
 
 from typing import Annotated
 
-from intersect_sdk_common import ControlPlaneConfig, DataStoreConfigMap
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, SecretStr
 from typing_extensions import final
 
 from ..client_callback_definitions import IntersectClientCallback
@@ -13,16 +12,14 @@ from ..client_callback_definitions import IntersectClientCallback
 class IntersectClientConfig(BaseModel):
     """The user-provided configuration needed to integrate with INTERSECT as a client."""
 
-    brokers: Annotated[list[ControlPlaneConfig], Field(min_length=1)]
+    registry_service_url: HttpUrl
     """
-    Configurations for any message brokers the application should attach to
-
-    use literal "discovery" string to discover brokers, use list of brokers otherwise
+    URL of the INTERSECT Registry Service, which provides us with everything needed to connect to the broker and the data stores.
     """
 
-    data_stores: Annotated[DataStoreConfigMap, Field(default_factory=lambda: DataStoreConfigMap())]
+    api_key: Annotated[SecretStr, Field(min_length=1)]
     """
-    Configurations for any data stores the application should talk to
+    API key for Clients, available on the Registry Service. This is not the API key of a Service.
     """
 
     initial_message_event_config: IntersectClientCallback
@@ -48,20 +45,5 @@ class IntersectClientConfig(BaseModel):
     (default: False)
     """
 
-    system: Annotated[str, Field('tmp-')]
-    """
-    Name of the "system", could also be thought of as a "device" (should be unique within a facility)
-    """
-
-    facility: Annotated[str, Field('tmp-')]
-    """
-    Name of the facility (an ORNL institutional designation, i.e. 'neutrons') (NOT abbreviated, should be unique within an organization)
-    """
-
-    organization: Annotated[str, Field('tmp-')]
-    """
-    Name of the organization (i.e. 'ornl') (NOT abbreviated) (should be unique in an INTERSECT cluster)
-    """
-
     # pydantic config
-    model_config = ConfigDict(revalidate_instances='always')
+    model_config = ConfigDict(revalidate_instances='always', extra='forbid')

@@ -26,7 +26,6 @@ from pydantic import BaseModel, Field
 from typing_extensions import TypeAliasType, TypedDict
 
 from intersect_sdk import (
-    HierarchyConfig,
     IntersectBaseCapabilityImplementation,
     IntersectEventDefinition,
     get_schema_from_capability_implementations,
@@ -36,16 +35,11 @@ from intersect_sdk import (
 
 # HELPERS #########################
 
-TEST_HIERARCHY_CONFIG = HierarchyConfig(
-    organization='test',
-    facility='test',
-    system='test',
-    service='test',
-)
+TEST_ADDRESS = 'example-system/test-service'
 
 
 def get_schema_helper(test_type: list[type]) -> dict[str, Any]:
-    return get_schema_from_capability_implementations(test_type, TEST_HIERARCHY_CONFIG)
+    return get_schema_from_capability_implementations(test_type, TEST_ADDRESS)
 
 
 # MESSAGE TESTS ###########################

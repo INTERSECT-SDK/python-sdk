@@ -24,10 +24,10 @@ from intersect_sdk import (
 from .shared import (
     CAPABILITY_NAME,
     EVENT_NAME,
+    SERVICE_NAME,
     MockInputType,
     MockOutputType,
     do_mock_compute,
-    get_service_hierarchy,
 )
 
 logging.basicConfig(level=logging.INFO)
@@ -69,21 +69,15 @@ async def fastapi_lifespan(app: FastAPI) -> typing.AsyncGenerator[None, None]:
     logger.info('Initializing app')
 
     from_config_file = {
-        'brokers': [
-            {
-                'username': 'intersect_username',
-                'password': 'intersect_password',
-                'port': 5672,
-                'protocol': 'amqp0.9.1',
-            },
-        ],
+        'registry_service_url': 'http://localhost:8002',
+        'api_key': 'example-service-key',
     }
 
     capability = FastAPICapability()
     service = IntersectService(
         [capability],
         IntersectServiceConfig(
-            hierarchy=get_service_hierarchy(),
+            service_name=SERVICE_NAME,
             status_interval=30.0,
             **from_config_file,
         ),

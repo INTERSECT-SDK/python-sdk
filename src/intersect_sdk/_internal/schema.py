@@ -43,7 +43,7 @@ from .status_metadata import StatusMetadata
 from .utils import die
 
 if TYPE_CHECKING:
-    from intersect_sdk_common import HierarchyConfig, IntersectDataHandler
+    from intersect_sdk_common import IntersectDataHandler
     from pydantic.json_schema import JsonSchemaMode
 
     from ..capability.base import IntersectBaseCapabilityImplementation
@@ -580,7 +580,7 @@ def _introspection_baseline(
 
 def get_schema_and_functions_from_capability_implementations(
     capabilities: list[type[IntersectBaseCapabilityImplementation]],
-    service_name: HierarchyConfig,
+    address: str,
     excluded_data_handlers: set[IntersectDataHandler],
 ) -> tuple[
     dict[str, Any],
@@ -664,7 +664,7 @@ def get_schema_and_functions_from_capability_implementations(
         'asyncapi': ASYNCAPI_VERSION,
         'x-intersect-version': intersect_sdk_version_string,
         'info': {
-            'title': service_name.hierarchy_string('.'),
+            'title': address,
             'description': 'INTERSECT schema',
             'version': '0.0.0',  # NOTE: this will be modified by INTERSECT CORE, users do not manage their schema versions
         },

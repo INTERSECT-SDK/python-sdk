@@ -15,13 +15,12 @@ Modules are allowed but should be contained within the example directory. Any mo
 All example services should have an associated schema file (.json) in the repository. Here are a few ways we can
 generate the schema for the HelloWorld Service:
 
-1) Write your own script which uses `get_schema_from_capability_implementations` from the INTERSECT-SDK, which returns a dictionary. You'll need to provide this function your CapabilityImplementation class, your HierarchyConfig, and your application version. You can then dump the dictionary to JSON (please use `indent=2` as an argument).
+1) Write your own script which uses `get_schema_from_capability_implementations` from the INTERSECT-SDK, which returns a dictionary. You'll need to provide this function your CapabilityImplementation class, and the address of your Service. You can then dump the dictionary to JSON (please use `indent=2` as an argument).
 
 ```python
 # imports condensed for readability
 import json
 from ...sdk import (
-    HierarchyConfig,
     IntersectBaseCapabilityImplementation,
     intersect_message,
     intersect_status,
@@ -64,21 +63,15 @@ class HelloServiceCapabilityImplementation(IntersectBaseCapabilityImplementation
         return f'Hello, {name}!'
 
 if __name__ == '__main__':
-    # HierarchyConfig should EXACTLY match the example service's HierarchyConfig
-    hierarchy = HierarchyConfig(
-        organization='oak-ridge-national-laboratory',
-        facility='facility',
-        system='system',
-        subsystem='subsystem',
-        service='service',
-    )
-    schema = get_schema_from_capability_implementations([HelloServiceCapabilityImplementation], hierarchy)
+    # the system name of the registry services in docker-compose.yml, and the name of the example service
+    address = 'example-system/hello-service'
+    schema = get_schema_from_capability_implementations([HelloServiceCapabilityImplementation], address)
 
 
     print(json.dumps(schema, indent=2))
 ```
 
-2) Copy the Service class. Instead of calling `service.startup()` or `default_intersect_lifecycle_loop`, you can instead execute the following code. NOTE: compared to method `1)`, this involves less code but requires data-service connections to actually execute the code.
+2) Copy the Service class. Instead of calling `service.startup()` or `default_intersect_lifecycle_loop`, you can instead execute the following code. NOTE: compared to method `1)`, this involves less code but requires a connection to the registry service to actually execute the code.
 
 ```python
 import json
