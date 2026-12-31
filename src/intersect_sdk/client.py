@@ -11,11 +11,13 @@ Most useful definitions and typings will be found in the client_callback_definit
 """
 
 import time
-from uuid import uuid4
+from threading import Lock
+from uuid import UUID, uuid4
 
 from intersect_sdk_common import (
     ControlPlaneManager,
     DataPlaneManager,
+    IntersectDataHandler,
     IntersectError,
     resolve_user_version,
 )
@@ -23,9 +25,12 @@ from intersect_sdk_common.control_plane.messages.event import (
     validate_event_message_headers,
 )
 from intersect_sdk_common.control_plane.messages.userspace import (
+    UserspaceMessageHeaders,
     create_userspace_message_headers,
+    encryption_context,
     validate_userspace_message_headers,
 )
+from intersect_sdk_common.encryption import decrypt_payload, encrypt_payload
 from pydantic import ValidationError
 from typing_extensions import Self, final
 
@@ -33,6 +38,12 @@ from intersect_sdk._internal.generic_serializer import (
     GENERIC_MESSAGE_SERIALIZER,
 )
 
+from ._internal.encryption import (
+    PUBLIC_KEY_OPERATION,
+    EncryptedRequest,
+    PeerKeys,
+    make_keyring,
+)
 from ._internal.logger import logger
 from ._internal.registry_service import RegistryServiceError, get_client_config
 from ._internal.utils import die, send_os_signal
@@ -42,7 +53,10 @@ from .client_callback_definitions import (
     IntersectClientCallback,
 )
 from .config.client import IntersectClientConfig
-from .shared_callback_definitions import IntersectDirectMessageParams
+from .shared_callback_definitions import (
+    INTERSECT_RESPONSE_VALUE,
+    IntersectDirectMessageParams,
+)
 
 
 @final
@@ -54,6 +68,7 @@ class IntersectClient:
     - startup()
     - shutdown()
     - is_connected()
+    - rotate_encryption_key()
 
     No other functions or parameters are guaranteed to remain stable.
 
@@ -101,6 +116,20 @@ class IntersectClient:
                 'IntersectClientConfig.initial_message_event_config: if "IntersectClientConfig.terminate_after_initial_messages" is not True, must define at least one of: initial messages to send, or initial services to listen for events'
             )
 
+        if config.terminate_after_initial_messages and any(
+            message.encryption_scheme != 'NONE'
+            for message in config.initial_message_event_config.messages_to_send
+        ):
+            die(
+                'IntersectClientConfig.terminate_after_initial_messages: can not be used with messages which use encryption, because we need to receive the public key of the Service first'
+            )
+
+        self._keyring = make_keyring(config.private_key, config.private_key_password)
+        self._peer_keys = PeerKeys()
+        self._encrypted_requests_lock = Lock()
+        self._encrypted_requests: dict[UUID, EncryptedRequest] = {}
+        """Encrypted requests which we did not get a response for."""
+
         self._initial_messages = config.initial_message_event_config.messages_to_send
         self._resend_initial_messages = config.resend_initial_messages_on_secondary_startup
         self._sent_initial_messages = False
@@ -127,15 +156,14 @@ class IntersectClient:
             ),
         )
         if not config.terminate_after_initial_messages:
-            # we only SUBSCRIBE to this channel, and we only need to register it if we have a user callback in the first place
-            if user_callback:
-                # Do not persist, as we use the temporary client information to build this.
-                self._control_plane_manager.add_subscription_channel(
-                    f'{self._address}/response',
-                    {self._handle_userspace_message},
-                    persist=False,
-                    queue_name=self._client_name,
-                )
+            # We only SUBSCRIBE to this channel. Without a user callback, we still need it to receive public keys.
+            # Do not persist, as we use the temporary client information to build this.
+            self._control_plane_manager.add_subscription_channel(
+                f'{self._address}/response',
+                {self._handle_userspace_message},
+                persist=False,
+                queue_name=self._client_name,
+            )
             if event_callback:
                 # Do not persist, as event messages are meant to be short-lived.
                 # Creating a dedicated queue for a Client is not feasible here.
@@ -229,6 +257,27 @@ class IntersectClient:
         """
         return self._control_plane_manager.considered_unrecoverable()
 
+    @final
+    def rotate_encryption_key(
+        self, private_key: str | None = None, password: str | None = None
+    ) -> Self:
+        """Replace the key which Services use to encrypt their responses to us.
+
+        Responses to requests which were sent before this can still be read, unless you call this function again before they arrive.
+
+        Params:
+          - private_key: RSA private key in PEM format. If not specified, a new key is generated.
+          - password: password of the private key, if it has one
+
+        Raises:
+          - intersect_sdk_common.encryption.IntersectInvalidKeyError - if the private key can't be used. The current key remains in use.
+        """
+        self._keyring.rotate(
+            private_key.encode() if private_key is not None else None,
+            password.encode() if password is not None else None,
+        )
+        return self
+
     def _handle_userspace_message(
         self, payload: bytes, content_type: str, raw_headers: dict[str, str]
     ) -> None:
@@ -268,11 +317,30 @@ class IntersectClient:
             logger.debug('Request %s is still in progress', headers.request_id)
             return
 
+        if self._peer_keys.is_key_request(headers.source, headers.request_id):
+            self._handle_public_key(headers, payload)
+            return
+
+        if not self._user_callback:
+            # we're not interested in responses
+            with self._encrypted_requests_lock:
+                self._encrypted_requests.pop(headers.request_id, None)
+            return
+
+        if headers.encryption_scheme == 'NONE' and not self._accept_unencrypted_response(
+            headers, payload
+        ):
+            return
+
         # TWO: GET DATA FROM APPROPRIATE DATA STORE AND DESERIALIZE IT
         try:
             request_params = self._data_plane_manager.incoming_message_data_handler(
                 payload, headers.data_handler
             )
+            if headers.encryption_scheme != 'NONE':
+                request_params = decrypt_payload(
+                    request_params, self._keyring, encryption_context(headers)
+                )
             if content_type == 'application/json':
                 request_params = GENERIC_MESSAGE_SERIALIZER.validate_json(request_params)
         except ValidationError as e:
@@ -286,19 +354,59 @@ class IntersectClient:
         except IntersectError:
             # NOTE
             # This is less controversial here. This indicates that the client
-            # couldn't talk to the data plane instance.
+            # couldn't talk to the data plane instance, or that the response was not encrypted for us.
             send_os_signal()
             return
 
+        with self._encrypted_requests_lock:
+            self._encrypted_requests.pop(headers.request_id, None)
+
+        self._call_user_callback(
+            headers.source,
+            headers.operation_id,
+            headers.message_state == 'ERROR',
+            request_params,
+        )
+
+    def _accept_unencrypted_response(
+        self, headers: UserspaceMessageHeaders, payload: bytes
+    ) -> bool:
+        """Check if we should give an unencrypted response to the user.
+
+        This is always the case if the request was not encrypted. Otherwise, the Service may only do this if it rejected our request.
+        """
+        with self._encrypted_requests_lock:
+            request = self._encrypted_requests.get(headers.request_id)
+        if request is None:
+            return True
+        if (
+            headers.message_state != 'ERROR'
+            or headers.source != request.params.destination
+            or headers.operation_id != request.params.operation
+        ):
+            logger.warning('Ignoring unencrypted response to encrypted request:\n%s', headers)
+            return False
+        if request.rejection is not None:
+            # we already tried again
+            return True
+        request.rejection = payload
+        self._peer_keys.forget(request.params.destination, request.public_key)
+        request.waiting_for_key = True
+        self._send_encrypted_requests(request.params.destination)
+        return False
+
+    def _call_user_callback(
+        self, source: str, operation: str, has_error: bool, payload: INTERSECT_RESPONSE_VALUE
+    ) -> None:
         # THREE: CALL USER FUNCTION AND GET RETURN
         try:
             # NOTE: the way the service sends a message, errors and non-errors can be handled identically.
             # Leave it to the user to determine how they want to handle an error.
             user_function_return = self._user_callback(
-                headers.source,
-                headers.operation_id,
-                headers.message_state == 'ERROR',
-                request_params,
+                source,
+                operation,
+                has_error,
+                payload,
             )  # type: ignore[misc]
             # mypy note: when we are in this function, we know that the callback has been defined
         except Exception as e:  # noqa: BLE001 (need to catch all possible exceptions to gracefully handle the thread)
@@ -415,22 +523,118 @@ class IntersectClient:
             self._send_userspace_message(message)
 
     def _send_userspace_message(self, params: IntersectDirectMessageParams) -> None:
-        """Send a userspace message, be it an initial message from the user or from the user's callback function."""
+        """Send a userspace message, be it an initial message from the user or from the user's callback function.
+
+        If the message needs to be encrypted and we don't know the public key of the Service, this requests the key and returns immediately. The message is sent once we have the key.
+        """
+        request_id = uuid4()
+        if params.encryption_scheme == 'NONE':
+            self._publish_userspace_message(params, request_id)
+            return
+        with self._encrypted_requests_lock:
+            self._encrypted_requests[request_id] = EncryptedRequest(request_id, params)
+        self._send_encrypted_requests(params.destination)
+
+    def _send_encrypted_requests(self, destination: str) -> None:
+        """Send all requests which are waiting for the public key of a Service, or ask for the key."""
+        public_key, key_request_id = self._peer_keys.get(destination)
+        if public_key is None:
+            if key_request_id is not None:
+                self._publish_userspace_message(
+                    IntersectDirectMessageParams(
+                        destination=destination, operation=PUBLIC_KEY_OPERATION, payload=None
+                    ),
+                    key_request_id,
+                )
+            return
+        for request in self._take_waiting_requests(destination):
+            if request.rejection is not None and request.public_key == public_key:
+                # the key was not the problem
+                self._fail_encrypted_request(request, request.rejection)
+            else:
+                request.public_key = public_key
+                self._publish_userspace_message(request.params, request.request_id, public_key)
+
+    def _take_waiting_requests(self, destination: str) -> list[EncryptedRequest]:
+        with self._encrypted_requests_lock:
+            requests = [
+                request
+                for request in self._encrypted_requests.values()
+                if request.waiting_for_key and request.params.destination == destination
+            ]
+            for request in requests:
+                request.waiting_for_key = False
+        return requests
+
+    def _handle_public_key(self, headers: UserspaceMessageHeaders, payload: bytes) -> None:
+        """Handle the response to our request for a public key."""
+        if self._peer_keys.handle_response(
+            headers.source,
+            has_error=headers.message_state == 'ERROR'
+            or headers.data_handler != IntersectDataHandler.MESSAGE,
+            payload=payload,
+        ):
+            self._send_encrypted_requests(headers.source)
+            return
+        for request in self._take_waiting_requests(headers.source):
+            self._fail_encrypted_request(
+                request,
+                request.rejection or b'Could not get the public key of the Service',
+            )
+
+    def _fail_encrypted_request(self, request: EncryptedRequest, error: bytes) -> None:
+        with self._encrypted_requests_lock:
+            self._encrypted_requests.pop(request.request_id, None)
+        if self._user_callback:
+            self._call_user_callback(
+                request.params.destination, request.params.operation, True, error
+            )
+
+    def _publish_userspace_message(
+        self,
+        params: IntersectDirectMessageParams,
+        request_id: UUID,
+        public_key: str | None = None,
+    ) -> None:
+        """Send a message which is ready to be sent.
+
+        Params:
+          - params: the message
+          - request_id: ID of the request
+          - public_key: key of the destination. Required if the message needs to be encrypted.
+        """
         # ONE: SERIALIZE FUNCTION RESULTS
         # (function input should already be validated at this point)
         if params.content_type == 'application/json':
             serialized_msg = GENERIC_MESSAGE_SERIALIZER.dump_json(params.payload, warnings=False)
         else:
-            if not isinstance(params.content_type, bytes):
+            if not isinstance(params.payload, bytes):
                 logger.error('Content must be bytes if content-type is not application/json')
                 send_os_signal()
                 return
             serialized_msg = params.payload
 
+        headers = create_userspace_message_headers(
+            source=self._address,
+            destination=params.destination,
+            data_handler=params.data_handler,
+            operation_id=params.operation,
+            campaign_id=self._campaign_id,
+            request_id=request_id,
+            encryption_scheme=params.encryption_scheme,
+            requester_public_key=self._keyring.public_key if public_key else None,
+        )
+
         # TWO: SEND DATA TO APPROPRIATE DATA STORE
         try:
+            if public_key:
+                serialized_msg = encrypt_payload(
+                    serialized_msg, public_key, encryption_context(headers)
+                )
             payload = self._data_plane_manager.outgoing_message_data_handler(
-                serialized_msg, params.content_type, params.data_handler
+                serialized_msg,
+                'application/octet-stream' if public_key else params.content_type,
+                params.data_handler,
             )
         except IntersectError:
             # NOTE
@@ -440,14 +644,6 @@ class IntersectClient:
             return
 
         # THREE: SEND MESSAGE
-        headers = create_userspace_message_headers(
-            source=self._address,
-            destination=params.destination,
-            data_handler=params.data_handler,
-            operation_id=params.operation,
-            campaign_id=self._campaign_id,
-            request_id=uuid4(),
-        )
         logger.debug(f'Send userspace message:\n{headers}')
         channel = f'{params.destination}/request'
         # WARNING: If both the Service and the Client drop, the Service will execute the command

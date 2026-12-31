@@ -34,5 +34,18 @@ class IntersectServiceConfig(BaseModel):
     as a potential time buffer.)
     """
 
+    private_key: SecretStr | None = None
+    """
+    RSA private key (PEM format, at least 2048 bits), used to decrypt messages which were encrypted for this application.
+
+    By default, a new key is generated every time the application starts. You usually don't need to change this, unless requests which were sent before
+    a restart need to remain readable after it.
+    """
+
+    private_key_password: SecretStr | None = None
+    """
+    The password of the private key, if it has one.
+    """
+
     # pydantic config
     model_config = ConfigDict(revalidate_instances='always', extra='forbid')

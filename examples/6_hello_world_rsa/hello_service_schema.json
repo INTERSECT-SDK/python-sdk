@@ -1,0 +1,336 @@
+{
+  "asyncapi": "2.6.0",
+  "x-intersect-version": "0.10.0",
+  "info": {
+    "title": "example-system/hello-service",
+    "description": "INTERSECT schema",
+    "version": "0.0.0"
+  },
+  "defaultContentType": "application/json",
+  "capabilities": {
+    "intersect_sdk": {
+      "endpoints": {
+        "get_public_key": {
+          "publish": {
+            "message": {
+              "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
+              "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE"
+              ],
+              "traits": {
+                "$ref": "#/components/messageTraits/commonHeaders"
+              },
+              "payload": {
+                "$ref": "#/components/schemas/IntersectPublicKey"
+              }
+            },
+            "description": "Get the public key which has to be used for encrypted requests to this Service.\n\nINTERSECT-SDK Clients and Services do this automatically."
+          },
+          "subscribe": {
+            "message": {
+              "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
+              "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE"
+              ],
+              "traits": {
+                "$ref": "#/components/messageTraits/commonHeaders"
+              }
+            },
+            "description": "Get the public key which has to be used for encrypted requests to this Service.\n\nINTERSECT-SDK Clients and Services do this automatically."
+          }
+        }
+      },
+      "events": {},
+      "status": {
+        "$ref": "#/components/schemas/IntersectCoreStatus"
+      },
+      "description": "Core capability present in every INTERSECT Service.\n\nThis may be called explicitly by any Client interacting with any SDK service. Set the operation to be \"intersect_sdk.<ENDPOINT>\"."
+    },
+    "HelloExample": {
+      "endpoints": {
+        "say_hello_to_name": {
+          "publish": {
+            "message": {
+              "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
+              "contentType": "application/json",
+              "encryption_schemes": [
+                "RSA_AES_2048"
+              ],
+              "traits": {
+                "$ref": "#/components/messageTraits/commonHeaders"
+              },
+              "payload": {
+                "type": "string",
+                "title": "say_hello_to_name"
+              }
+            },
+            "description": "Takes in a string parameter and says 'Hello' to the parameter!"
+          },
+          "subscribe": {
+            "message": {
+              "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
+              "contentType": "application/json",
+              "encryption_schemes": [
+                "RSA_AES_2048"
+              ],
+              "traits": {
+                "$ref": "#/components/messageTraits/commonHeaders"
+              },
+              "payload": {
+                "type": "string",
+                "title": "name"
+              }
+            },
+            "description": "Takes in a string parameter and says 'Hello' to the parameter!"
+          }
+        }
+      },
+      "events": {},
+      "status": {
+        "type": "string",
+        "title": "Status"
+      },
+      "description": "Rudimentary capability implementation example.\n\nAll capability implementations are required to have an @intersect_status decorated function,\nbut we do not use it here.\n\nThe operation we are calling is `say_hello_to_name` , so the message being sent will need to have\nan operation_id of `say_hello_to_name`. The operation expects a string sent to it in the payload,\nand will send a string back in its own payload."
+    }
+  },
+  "components": {
+    "schemas": {
+      "IntersectPublicKey": {
+        "description": "The public key which must be used to encrypt requests to a Service.",
+        "properties": {
+          "public_key": {
+            "title": "Public Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "public_key"
+        ],
+        "title": "IntersectPublicKey",
+        "type": "object"
+      },
+      "IntersectCoreStatus": {
+        "description": "Core status information about the INTERSECT-SDK Service as a whole.",
+        "properties": {
+          "uptime": {
+            "format": "duration",
+            "title": "Uptime",
+            "type": "string"
+          },
+          "logical_cpus": {
+            "title": "Logical CPUs",
+            "type": "integer"
+          },
+          "physical_cpus": {
+            "title": "Physical CPUs",
+            "type": "integer"
+          },
+          "cpu_percentages": {
+            "items": {
+              "type": "number"
+            },
+            "title": "CPU Percentages",
+            "type": "array"
+          },
+          "service_cpu_percentage": {
+            "title": "Service CPU Usage Percentage",
+            "type": "number"
+          },
+          "memory_total": {
+            "title": "Memory Total",
+            "type": "integer"
+          },
+          "memory_usage_percentage": {
+            "title": "Memory Usage Percentage",
+            "type": "number"
+          },
+          "service_memory_percentage": {
+            "title": "Service Memory Usage Percentage",
+            "type": "number"
+          },
+          "disk_total": {
+            "title": "Disk Total",
+            "type": "integer"
+          },
+          "disk_usage_percentage": {
+            "title": "Disk Usage Percentage",
+            "type": "number"
+          }
+        },
+        "required": [
+          "uptime",
+          "logical_cpus",
+          "physical_cpus",
+          "cpu_percentages",
+          "service_cpu_percentage",
+          "memory_total",
+          "memory_usage_percentage",
+          "service_memory_percentage",
+          "disk_total",
+          "disk_usage_percentage"
+        ],
+        "title": "IntersectCoreStatus",
+        "type": "object"
+      }
+    },
+    "messageTraits": {
+      "commonHeaders": {
+        "userspaceHeaders": {
+          "description": "ALL request/response/command messages must contain this header.\n\nWe do not include the content type of the message in the header, it is handled separately.",
+          "properties": {
+            "message_id": {
+              "description": "Unique message ID",
+              "title": "Message Id",
+              "type": "string"
+            },
+            "campaign_id": {
+              "description": "ID associated with a campaign",
+              "title": "Campaign Id",
+              "type": "string"
+            },
+            "request_id": {
+              "description": "ID associated with a specific request message and response message sequence",
+              "title": "Request Id",
+              "type": "string"
+            },
+            "source": {
+              "description": "source of the message",
+              "pattern": "^[a-z0-9][-a-z0-9/]*[-a-z0-9]$",
+              "title": "Source",
+              "type": "string"
+            },
+            "destination": {
+              "description": "destination of the message",
+              "pattern": "^[a-z0-9][-a-z0-9/]*[-a-z0-9]$",
+              "title": "Destination",
+              "type": "string"
+            },
+            "created_at": {
+              "description": "the UTC timestamp of message creation",
+              "title": "Created At",
+              "type": "string"
+            },
+            "sdk_version": {
+              "description": "SemVer string of SDK's version, used to check for compatibility",
+              "pattern": "^\\d+\\.\\d+\\.\\d+$",
+              "title": "Sdk Version",
+              "type": "string"
+            },
+            "operation_id": {
+              "description": "Name of capability and operation we want to call, in the format ${CAPABILITY_NAME}.${FUNCTION_NAME}",
+              "title": "Operation Id",
+              "type": "string"
+            },
+            "data_handler": {
+              "description": "Code signifying where data is stored.",
+              "type": "string"
+            },
+            "message_state": {
+              "default": "COMPLETE",
+              "description": "If request message - always COMPLETE. If response message: Current state of the request as handled by the Service. COMPLETE = finished processing with success. ERROR = finished processing with error. Other responses indicate that processing is ongoing.",
+              "enum": [
+                "ERROR",
+                "DATA_REQUEST_PROCESSING_STARTED",
+                "USER_FUNCTION_PROCESSING_STARTED",
+                "DATA_RESPONSE_PROCESSING_STARTED",
+                "COMPLETE"
+              ],
+              "title": "Message State",
+              "type": "string"
+            },
+            "encryption_scheme": {
+              "default": "NONE",
+              "description": "How the payload is encrypted. A Service always responds with the scheme of the request, unless it was not able to decrypt the request.",
+              "enum": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
+              "title": "Encryption Scheme",
+              "type": "string"
+            },
+            "requester_public_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Public key which the Service uses to encrypt its response. Only needed on request messages which use encryption.",
+              "title": "Requester Public Key"
+            }
+          },
+          "required": [
+            "message_id",
+            "campaign_id",
+            "request_id",
+            "source",
+            "destination",
+            "created_at",
+            "sdk_version",
+            "operation_id"
+          ],
+          "title": "UserspaceMessageHeaders",
+          "type": "object"
+        },
+        "eventHeaders": {
+          "description": "ALL event messages must include this header.\n\nWe do not include the content type of the message in the header, it is handled separately.",
+          "properties": {
+            "message_id": {
+              "description": "Unique message ID",
+              "title": "Message Id",
+              "type": "string"
+            },
+            "source": {
+              "description": "source of the message",
+              "pattern": "^[a-z0-9][-a-z0-9/]*[-a-z0-9]$",
+              "title": "Source",
+              "type": "string"
+            },
+            "created_at": {
+              "description": "the UTC timestamp of message creation",
+              "title": "Created At",
+              "type": "string"
+            },
+            "sdk_version": {
+              "description": "SemVer string of SDK's version, used to check for compatibility",
+              "pattern": "^\\d+\\.\\d+\\.\\d+$",
+              "title": "Sdk Version",
+              "type": "string"
+            },
+            "data_handler": {
+              "description": "Code signifying where data is stored.",
+              "type": "string"
+            },
+            "capability_name": {
+              "description": "The name of the capability which emitted the event originally.",
+              "pattern": "^[a-zA-Z0-9]\\w*$",
+              "title": "Capability Name",
+              "type": "string"
+            },
+            "event_name": {
+              "description": "The name of the event that was emitted, namespaced to the capability.",
+              "pattern": "^[a-zA-Z0-9]\\w*$",
+              "title": "Event Name",
+              "type": "string"
+            }
+          },
+          "required": [
+            "message_id",
+            "source",
+            "created_at",
+            "sdk_version",
+            "capability_name",
+            "event_name"
+          ],
+          "title": "EventMessageHeaders",
+          "type": "object"
+        }
+      }
+    }
+  }
+}

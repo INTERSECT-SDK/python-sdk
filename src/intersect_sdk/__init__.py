@@ -18,6 +18,7 @@ if TYPE_CHECKING:
         DataStoreConfig,
         DataStoreConfigMap,
         IntersectDataHandler,
+        IntersectEncryptionScheme,
         IntersectMimeType,
         intersect_sdk_version_info,
         intersect_sdk_version_string,
@@ -69,6 +70,7 @@ __all__ = (
     'IntersectClientConfig',
     'IntersectDataHandler',
     'IntersectDirectMessageParams',
+    'IntersectEncryptionScheme',
     'IntersectEventDefinition',
     'IntersectEventMessageParams',
     'IntersectMimeType',
@@ -88,6 +90,7 @@ __all__ = (
 __lazy_imports = {
     # COMMON: core types
     'IntersectDataHandler': ('intersect_sdk_common', '.'),
+    'IntersectEncryptionScheme': ('intersect_sdk_common', '.'),
     'IntersectMimeType': ('intersect_sdk_common', '.'),
     # COMMON: config types
     'ControlPlaneConfig': ('intersect_sdk_common', '.'),

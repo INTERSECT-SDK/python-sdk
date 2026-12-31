@@ -180,6 +180,10 @@ def test_example_4_service_to_service_events():
     )
 
 
+def test_example_6_hello_world_rsa():
+    assert run_example_test('6_hello_world_rsa') == 'Hello, hello_client!\n'
+
+
 def test_example_5_fastapi_example():
     assert run_example_test('5_fastapi_example', client_command_args=['--wait-time', '1']) == (
         'Origin from INTERSECT\n'

@@ -114,3 +114,20 @@ Clients can be used to script interaction with INTERSECT. The only configuration
 you need to provide the URL of the INTERSECT Registry Service, and the API key for Clients which is shown on it. Clients don't have to reserve a name.
 
 Users need to provide clients with initial messages to send and a callback function which handles interaction with messages from other services.
+
+Encryption
+----------
+
+By default, anything which can read messages on the message broker or objects in the data stores can also read your data. To prevent this, set the ``encryption_scheme`` of your IntersectDirectMessageParams to ``'RSA_AES_2048'``. The payload of the request, the payload of the response, and error messages which depend on the payload can then only be read by the Client and the Service. This works for both Clients and service-to-service requests, and with every content type and data handler.
+
+The SDK exchanges public keys automatically. If it doesn't know the public key of a Service yet, it obtains it in the background, and sends your message afterwards. If it can't get a valid key, your callback function is called with an error.
+
+As a Service author, you don't have to do anything to support encryption. If an operation should only be callable with encryption, use ``@intersect_message(encryption_schemes={'RSA_AES_2048'})``. The supported schemes of each operation are part of the schema.
+
+Services and Clients generate a new RSA key when they start. You can provide your own key with the ``private_key`` and ``private_key_password`` options of IntersectServiceConfig and IntersectClientConfig. To change the key without a restart, call ``rotate_encryption_key()``; messages which were encrypted with the previous key can still be read.
+
+Keep in mind that:
+
+- Only payloads are encrypted. The addresses, the name of the operation, and all other headers are always readable.
+- Events and status messages are never encrypted.
+- Encryption does not prove who sent a message, and public keys are exchanged through the message broker. You still need to trust it to only allow a Service to send messages on behalf of itself.

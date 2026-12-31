@@ -41,12 +41,25 @@ from intersect_sdk_common.control_plane.messages.lifecycle import (
 from intersect_sdk_common.control_plane.messages.userspace import (
     UserspaceMessageHeaders,
     create_userspace_message_headers,
+    encryption_context,
     validate_userspace_message_headers,
+)
+from intersect_sdk_common.encryption import (
+    IntersectDecryptionError,
+    IntersectInvalidKeyError,
+    decrypt_payload,
+    encrypt_payload,
 )
 from pydantic import ConfigDict, ValidationError, validate_call
 from pydantic_core import PydanticSerializationError
 from typing_extensions import Self, final
 
+from ._internal.encryption import (
+    PUBLIC_KEY_OPERATION,
+    PeerKeys,
+    check_public_key,
+    make_keyring,
+)
 from ._internal.function_metadata import FunctionMetadata
 from ._internal.generic_serializer import GENERIC_MESSAGE_SERIALIZER
 from ._internal.interfaces import IntersectEventObserver
@@ -75,6 +88,9 @@ from .shared_callback_definitions import (
     INTERSECT_RESPONSE_VALUE,
     IntersectDirectMessageParams,
 )
+
+_SHUTDOWN_KEY_TIMEOUT = 10.0
+"""How long to wait for public keys (seconds) if we still need to send encrypted messages while shutting down."""
 
 
 @final
@@ -110,6 +126,7 @@ class IntersectService(IntersectEventObserver):
       - allow_all_functions()
       - get_blocked_keys()
       - create_external_request()
+      - rotate_encryption_key()
 
     No other functions or parameters are guaranteed to remain stable.
     """
@@ -129,7 +146,7 @@ class IntersectService(IntersectEventObserver):
             'finalized',
         ]
         """
-        - unhandled = message has not been sent yet
+        - unhandled = message has not been sent yet (if it needs to be encrypted, we may be waiting for the public key of the other service)
         - sending = intermediate state marking that we are currently sending a message (do not use in control flow)
         - sent = message has been sent but we have not yet gotten a response
         - received = we got a message back from the service (may be an error or not) but we have not processed it yet
@@ -158,8 +175,13 @@ class IntersectService(IntersectEventObserver):
 
             Initialized as negative infinity, but will be set to time.time() once we send off the message.
             """
+            self.created_time = time.time()
             self.timeout = timeout
-            """Maximum amount of time to wait after the message is sent (immutable after object creation)."""
+            """
+            Maximum amount of time to wait after the message is sent (immutable after object creation).
+
+            This is also the maximum amount of time to wait for the public key of the other service, if we need it.
+            """
             self.request_id = req_id
             self.request_name = req_name
             self.request = request
@@ -168,6 +190,14 @@ class IntersectService(IntersectEventObserver):
             """Value we get back as response"""
             self.response_fn = response_handler
             """User callback function"""
+            self.public_key: str | None = None
+            """The key we most recently used to encrypt this request."""
+            self.rejection: INTERSECT_RESPONSE_VALUE = None
+            """
+            The unencrypted error we got for an encrypted request. Services only do this if they did not execute the request.
+
+            The usual cause is that the service has a new key, so we try again if that is the case. Otherwise, this is the response to the request.
+            """
 
     def __init__(
         self,
@@ -180,8 +210,14 @@ class IntersectService(IntersectEventObserver):
           capabilities: Your list of capability implementation classes
           config: The IntersectConfig class
         """
+        # this is called here in case a user created the object using "IntersectServiceConfig.model_construct()" to skip validation
+        config = IntersectServiceConfig.model_validate(config)
+
+        self._keyring = make_keyring(config.private_key, config.private_key_password)
+        self._peer_keys = PeerKeys()
+
         self.capabilities: list[IntersectBaseCapabilityImplementation] = [
-            IntersectSdkCoreCapability(),
+            IntersectSdkCoreCapability(self._keyring),
             *capabilities,
         ]
 
@@ -197,9 +233,6 @@ class IntersectService(IntersectEventObserver):
 
             # we generally start observing and don't stop, doesn't really matter if we startup or shutdown
             cap._intersect_sdk_register_observer(self)  # noqa: SLF001 (we don't want users calling or overriding it, but this is fine.)
-
-        # this is called here in case a user created the object using "IntersectServiceConfig.model_construct()" to skip validation
-        config = IntersectServiceConfig.model_validate(config)
 
         capability_types = [c.__class__ for c in self.capabilities]
         # before contacting any other system, make sure that the schema is valid
@@ -443,6 +476,14 @@ class IntersectService(IntersectEventObserver):
             message, fn = tup
             self.create_external_request(request=message, response_handler=fn)
         self._process_external_requests()
+        # encrypted messages can only be sent once we have the public key of the other service
+        deadline = time.time() + _SHUTDOWN_KEY_TIMEOUT
+        while self._has_unsent_requests():
+            if time.time() > deadline:
+                logger.error('Could not send all messages before shutting down')
+                break
+            time.sleep(0.1)
+            self._process_external_requests()
 
         # Stop polling
         if self._status_thread is not None:
@@ -483,6 +524,27 @@ class IntersectService(IntersectEventObserver):
           - True if we can't recover, false otherwise
         """
         return self._control_plane_manager.considered_unrecoverable()
+
+    def rotate_encryption_key(
+        self, private_key: str | None = None, password: str | None = None
+    ) -> Self:
+        """Replace the key which others use to encrypt messages for this Service. This does not require a restart.
+
+        Other applications will automatically obtain the new public key. Messages which were encrypted with the previous key can still be read,
+        but messages which were encrypted with even older keys can not.
+
+        Params:
+          - private_key: RSA private key in PEM format. If not specified, a new key is generated.
+          - password: password of the private key, if it has one
+
+        Raises:
+          - intersect_sdk_common.encryption.IntersectInvalidKeyError - if the private key can't be used. The current key remains in use.
+        """
+        self._keyring.rotate(
+            private_key.encode() if private_key is not None else None,
+            password.encode() if password is not None else None,
+        )
+        return self
 
     def forbid_keys(self, keys: set[str]) -> Self:
         """Block all functions annotated with any key in "keys", and send out an appropriate message.
@@ -720,26 +782,90 @@ class IntersectService(IntersectEventObserver):
             for extreq in self._external_requests.values()
             if extreq.request_state == 'finalized'
             or (extreq.request_state == 'sent' and time.time() - extreq.sent_time > extreq.timeout)
+            or (
+                extreq.request_state == 'unhandled'
+                and time.time() - extreq.created_time > extreq.timeout
+            )
         ]
         for extreq_id in cleanup_list:
             extreq = self._external_requests.pop(extreq_id)
             del extreq
         self._external_requests_lock.release_lock()
 
+    def _has_unsent_requests(self) -> bool:
+        with self._external_requests_lock:
+            return any(
+                req.request_state in ('unhandled', 'sending')
+                for req in self._external_requests.values()
+            )
+
+    def _change_request_state(
+        self,
+        extreq: _ExternalRequest,
+        old: _ExternalRequest.RequestState,
+        new: _ExternalRequest.RequestState,
+    ) -> bool:
+        """Change the state only if it currently is "old", so that only one thread handles the request.
+
+        Returns:
+          True if this changed the state
+        """
+        with self._external_requests_lock:
+            if extreq.request_state != old:
+                return False
+            extreq.request_state = new
+            return True
+
+    def _get_public_key(self, address: str) -> str | None:
+        """Get the public key of another service. If we don't have it, request it and return None."""
+        public_key, key_request_id = self._peer_keys.get(address)
+        if key_request_id is not None:
+            self._send_client_message(
+                request_id=key_request_id,
+                params=IntersectDirectMessageParams(
+                    destination=address, operation=PUBLIC_KEY_OPERATION, payload=None
+                ),
+            )
+        return public_key
+
+    def _send_external_request(self, extreq: _ExternalRequest) -> None:
+        """Send a request, unless we still need to wait for the public key of the destination."""
+        public_key = None
+        if extreq.request.encryption_scheme != 'NONE':
+            public_key = self._get_public_key(extreq.request.destination)
+            if public_key is None:
+                return
+        # use temporary intermediate state to avoid sending message twice
+        if not self._change_request_state(extreq, 'unhandled', 'sending'):
+            return
+        if extreq.rejection is not None and extreq.public_key == public_key:
+            # the key was not the problem
+            self._fail_external_request(extreq, extreq.rejection)
+            return
+        extreq.public_key = public_key
+        # a response can arrive before the function which sends the request returns, so do this first
+        extreq.sent_time = time.time()
+        extreq.request_state = 'sent'
+        if not self._send_client_message(
+            request_id=extreq.request_id, params=extreq.request, public_key=public_key
+        ):
+            # we were unable to even send the message, so immediately mark it for cleanup
+            extreq.request_state = 'finalized'
+
+    def _fail_external_request(
+        self, extreq: _ExternalRequest, error: INTERSECT_RESPONSE_VALUE
+    ) -> None:
+        extreq.response_payload = error
+        extreq.has_error = True
+        extreq.request_state = 'received'
+
     def _process_external_request(self, extreq: _ExternalRequest) -> None:
         if extreq.request_state == 'unhandled':
-            # use temporary intermediate state to avoid sending message twice
-            extreq.request_state = 'sending'
-            # need to send the request
-            if self._send_client_message(request_id=extreq.request_id, params=extreq.request):
-                extreq.request_state = 'sent'
-                extreq.sent_time = time.time()
-            else:
-                # we were unable to even send the message, so immediately mark it for cleanup
-                extreq.request_state = 'finalized'
+            self._send_external_request(extreq)
         elif extreq.request_state == 'received':
             # use temporary intermediate state to avoid calling user function twice
-            extreq.request_state = 'processing'
+            if not self._change_request_state(extreq, 'received', 'processing'):
+                return
             if extreq.response_fn:
                 # call user function
                 try:
@@ -814,10 +940,9 @@ class IntersectService(IntersectEventObserver):
         if self._address != headers.destination:
             return None
         if not resolve_user_version(headers.sdk_version, headers.source, headers.data_handler):
-            return (
+            return self._make_error_response(
+                headers,
                 f'SDK version incompatibility. Service version: {intersect_sdk_version_string} . Sender version: {headers.sdk_version}'.encode(),
-                'text/plain',
-                self._make_error_message_headers(headers),
             )
 
         # TWO: OPERATION EXISTS, CONTENT TYPE MATCHES, AND OPERATION IS AVAILABLE
@@ -826,55 +951,52 @@ class IntersectService(IntersectEventObserver):
         if operation_meta is None:
             err_msg = f'Tried to call non-existent operation {operation}'
             logger.debug(err_msg)
-            return (
-                err_msg.encode(),
-                'text/plain',
-                self._make_error_message_headers(headers),
-            )
+            return self._make_error_response(headers, err_msg.encode())
 
         if operation_meta.request_content_type != content_type:
             err_msg = f'For operation {operation}, request content type {content_type} differs from actual content type {operation_meta.request_content_type}'
             logger.debug(err_msg)
-            return (
-                err_msg.encode(),
-                'text/plain',
-                self._make_error_message_headers(headers),
-            )
+            return self._make_error_response(headers, err_msg.encode())
 
         if self._function_keys & operation_meta.shutdown_keys:
             err_msg = f"Function '{operation}' is currently not available for use."
             logger.error(err_msg)
-            return (
-                err_msg.encode(),
-                'text/plain',
-                self._make_error_message_headers(headers),
-            )
+            return self._make_error_response(headers, err_msg.encode())
 
         operation_capability, operation_method = operation.split('.')
         target_capability = self._get_capability(operation_capability)
         if target_capability is None:
             err_msg = f"Could not locate service capability providing '{operation_capability}' for operation {operation}."
             logger.error(err_msg)
-            return (
-                err_msg.encode(),
-                'text/plain',
-                self._make_error_message_headers(headers),
-            )
+            return self._make_error_response(headers, err_msg.encode())
 
-        # THREE: GET DATA FROM APPROPRIATE DATA STORE
+        encryption_error = self._check_encryption(headers, operation_meta)
+        if encryption_error:
+            logger.debug(encryption_error)
+            return self._make_error_response(headers, encryption_error.encode())
+
+        # THREE: GET DATA FROM APPROPRIATE DATA STORE AND DECRYPT IT
         try:
             request_params = self._data_plane_manager.incoming_message_data_handler(
                 payload, headers.data_handler
             )
+            if headers.encryption_scheme != 'NONE':
+                request_params = decrypt_payload(
+                    request_params, self._keyring, encryption_context(headers)
+                )
+        except IntersectDecryptionError:
+            logger.warning('Could not decrypt request %s', headers.request_id)
+            return self._make_error_response(
+                headers,
+                b'Could not decrypt request, make sure to use the current public key of this Service',
+            )
         except IntersectError:
             # could theoretically be either a service or client issue
             # XXX send a better error message?
-            return (
-                b'Could not get data from data handler',
-                'text/plain',
-                self._make_error_message_headers(headers),
-            )
+            return self._make_error_response(headers, b'Could not get data from data handler')
 
+        # From now on, use the encryption scheme of the request for everything we send back, including errors (they may contain parts of the request).
+        # Unencrypted responses to encrypted requests imply that the user function has not been called.
         try:
             # FOUR: CALL USER FUNCTION AND GET MESSAGE
             response = self._call_user_function(
@@ -886,47 +1008,106 @@ class IntersectService(IntersectEventObserver):
             # FIVE: SEND DATA TO APPROPRIATE DATA STORE
             response_data_handler = operation_meta.response_data_transfer_handler
             response_content_type = operation_meta.response_content_type
+            response_headers = create_userspace_message_headers(
+                source=headers.destination,
+                destination=headers.source,
+                data_handler=response_data_handler,
+                operation_id=headers.operation_id,
+                request_id=headers.request_id,
+                campaign_id=headers.campaign_id,
+                encryption_scheme=headers.encryption_scheme,
+            )
+            response = self._encrypt_response(headers, response_headers, response)
             response_payload = self._data_plane_manager.outgoing_message_data_handler(
-                response, response_content_type, response_data_handler
+                response,
+                response_content_type
+                if headers.encryption_scheme == 'NONE'
+                else 'application/octet-stream',
+                response_data_handler,
             )
         except ValidationError as e:
             # client issue with request parameters
-            return (
-                f'Bad arguments to application:\n{e}'.encode(),
-                'text/plain',
-                self._make_error_message_headers(headers),
+            return self._make_error_response(
+                headers, encrypt=True, message=f'Bad arguments to application:\n{e}'.encode()
             )
         except IntersectCapabilityError as e:
-            return (
-                f'Service domain logic threw explicit exception:\n{e}'.encode(),
-                'text/plain',
-                self._make_error_message_headers(headers),
+            return self._make_error_response(
+                headers,
+                encrypt=True,
+                message=f'Service domain logic threw explicit exception:\n{e}'.encode(),
             )
         except IntersectApplicationError:
             # domain-level exception not explicitly caught; do not send specifics about the exception because it may leak internals
-            return (
-                b'Service domain logic threw exception.',
-                'text/plain',
-                self._make_error_message_headers(headers),
+            return self._make_error_response(
+                headers, encrypt=True, message=b'Service domain logic threw exception.'
             )
         except IntersectError:
             # XXX send a better error message? This is a service issue
-            return (
-                b'Could not send data to data handler',
-                'text/plain',
-                self._make_error_message_headers(headers),
+            return self._make_error_response(
+                headers, encrypt=True, message=b'Could not send data to data handler'
             )
 
         # SIX: SEND MESSAGE
+        return (response_payload, response_content_type, response_headers)
+
+    def _check_encryption(
+        self, headers: UserspaceMessageHeaders, operation_meta: FunctionMetadata
+    ) -> str | None:
+        """Check that the request is allowed to use its encryption scheme, and that we'll be able to encrypt the response.
+
+        Returns:
+          An error message if there's a problem, None if not
+        """
+        if headers.encryption_scheme not in operation_meta.encryption_schemes:
+            return f"Operation {headers.operation_id} does not support encryption scheme '{headers.encryption_scheme}', use one of: {', '.join(sorted(operation_meta.encryption_schemes))}"
+        if headers.encryption_scheme != 'NONE':
+            try:
+                check_public_key(headers.requester_public_key or '')
+            except IntersectInvalidKeyError:
+                return 'Encrypted requests must have a valid requester_public_key header'
+        return None
+
+    def _encrypt_response(
+        self,
+        request_headers: UserspaceMessageHeaders,
+        response_headers: dict[str, str],
+        response: bytes,
+    ) -> bytes:
+        """Encrypt the response if the request was encrypted."""
+        if request_headers.encryption_scheme == 'NONE':
+            return response
+        return encrypt_payload(
+            response,
+            request_headers.requester_public_key or '',
+            encryption_context(response_headers),
+        )
+
+    def _make_error_response(
+        self, headers: UserspaceMessageHeaders, message: bytes, *, encrypt: bool = False
+    ) -> tuple[bytes, str, dict[str, str]]:
+        """Generate an error message.
+
+        Params:
+          headers: The original message headers
+          message: Description of the error
+          encrypt: If True, use the encryption scheme of the request. If False, do not use encryption.
+
+        Returns:
+          the payload, content type, and headers we will send as a reply
+        """
         response_headers = create_userspace_message_headers(
             source=headers.destination,
             destination=headers.source,
-            data_handler=response_data_handler,
+            data_handler=IntersectDataHandler.MESSAGE,
             operation_id=headers.operation_id,
-            request_id=headers.request_id,
             campaign_id=headers.campaign_id,
+            request_id=headers.request_id,
+            message_state='ERROR',
+            encryption_scheme=headers.encryption_scheme if encrypt else 'NONE',
         )
-        return (response_payload, response_content_type, response_headers)
+        if encrypt:
+            message = self._encrypt_response(headers, response_headers, message)
+        return (message, 'text/plain', response_headers)
 
     def _handle_client_message(
         self, payload: bytes, content_type: str, raw_headers: dict[str, str]
@@ -948,18 +1129,35 @@ class IntersectService(IntersectEventObserver):
             logger.debug('Request %s is still in progress', headers.request_id)
             return
 
+        if self._peer_keys.is_key_request(headers.source, headers.request_id):
+            self._handle_public_key(headers, payload)
+            return
+
         extreq = self._get_external_request(headers.request_id)
         if extreq is not None:
+            if (
+                headers.encryption_scheme == 'NONE'
+                and extreq.request.encryption_scheme != 'NONE'
+                and not self._accept_unencrypted_response(extreq, headers, payload)
+            ):
+                return
             error_msg: str | None = None
             try:
                 msg_payload = self._data_plane_manager.incoming_message_data_handler(
                     payload, headers.data_handler
                 )
+                if headers.encryption_scheme != 'NONE':
+                    msg_payload = decrypt_payload(
+                        msg_payload, self._keyring, encryption_context(headers)
+                    )
                 if content_type == 'application/json':
                     msg_payload = GENERIC_MESSAGE_SERIALIZER.validate_json(msg_payload)
             except ValidationError as e:
                 error_msg = f'Service sent back invalid response:\n{e}'
                 logger.warning(error_msg)
+            except IntersectDecryptionError:
+                error_msg = 'Service sent back a response which was not encrypted for us'
+                logger.error(error_msg)
             except IntersectError:
                 error_msg = 'INTERNAL ERROR: failed to get message payload from data handler'
                 logger.error(error_msg)
@@ -991,29 +1189,70 @@ class IntersectService(IntersectEventObserver):
             error_msg = f'No external request found for message:\n{headers}'
             logger.warning(error_msg)
 
-    def _send_client_message(self, request_id: UUID, params: IntersectDirectMessageParams) -> bool:
-        """Send a userspace message."""
+    def _accept_unencrypted_response(
+        self, extreq: _ExternalRequest, headers: UserspaceMessageHeaders, payload: bytes
+    ) -> bool:
+        """Check if we should give an unencrypted response to an encrypted request to the user. Services may only do this if they rejected our request."""
+        if (
+            headers.message_state != 'ERROR'
+            or headers.source != extreq.request.destination
+            or headers.operation_id != extreq.request.operation
+        ):
+            logger.warning('Ignoring unencrypted response to encrypted request:\n%s', headers)
+            return False
+        if extreq.rejection is not None:
+            # we already tried again
+            return True
+        extreq.rejection = payload
+        self._peer_keys.forget(extreq.request.destination, extreq.public_key)
+        if self._change_request_state(extreq, 'sent', 'unhandled'):
+            self._send_external_request(extreq)
+        return False
+
+    def _handle_public_key(self, headers: UserspaceMessageHeaders, payload: bytes) -> None:
+        """Handle the response to our request for a public key."""
+        has_key = self._peer_keys.handle_response(
+            headers.source,
+            has_error=headers.message_state == 'ERROR'
+            or headers.data_handler != IntersectDataHandler.MESSAGE,
+            payload=payload,
+        )
+        with self._external_requests_lock:
+            waiting = [
+                extreq
+                for extreq in self._external_requests.values()
+                if extreq.request_state == 'unhandled'
+                and extreq.request.encryption_scheme != 'NONE'
+                and extreq.request.destination == headers.source
+            ]
+        for extreq in waiting:
+            if has_key:
+                self._send_external_request(extreq)
+            elif self._change_request_state(extreq, 'unhandled', 'sending'):
+                self._fail_external_request(
+                    extreq,
+                    extreq.rejection or b'Could not get the public key of the Service',
+                )
+
+    def _send_client_message(
+        self,
+        request_id: UUID,
+        params: IntersectDirectMessageParams,
+        public_key: str | None = None,
+    ) -> bool:
+        """Send a userspace message. The public key of the destination is required if the message needs to be encrypted."""
         # "params" should already be validated at this stage.
 
         if params.content_type == 'application/json':
             request = GENERIC_MESSAGE_SERIALIZER.dump_json(params.payload, warnings=False)
         else:
-            if not isinstance(params.content_type, bytes):
+            if not isinstance(params.payload, bytes):
                 logger.error(
                     'service-to-service message must be bytes if content-type is not application/json'
                 )
                 return False
             request = params.payload
 
-        # TWO: SEND DATA TO APPROPRIATE DATA STORE
-        try:
-            request_payload = self._data_plane_manager.outgoing_message_data_handler(
-                request, params.content_type, params.data_handler
-            )
-        except IntersectError:
-            return False
-
-        # THREE: SEND MESSAGE
         headers = create_userspace_message_headers(
             source=self._address,
             destination=params.destination,
@@ -1021,7 +1260,23 @@ class IntersectService(IntersectEventObserver):
             operation_id=params.operation,
             request_id=request_id,
             campaign_id=self._campaign_id,
+            encryption_scheme=params.encryption_scheme,
+            requester_public_key=self._keyring.public_key if public_key else None,
         )
+
+        # TWO: SEND DATA TO APPROPRIATE DATA STORE
+        try:
+            if public_key:
+                request = encrypt_payload(request, public_key, encryption_context(headers))
+            request_payload = self._data_plane_manager.outgoing_message_data_handler(
+                request,
+                'application/octet-stream' if public_key else params.content_type,
+                params.data_handler,
+            )
+        except IntersectError:
+            return False
+
+        # THREE: SEND MESSAGE
         logger.debug(f'Sending client message:\n{headers}')
         request_channel = f'{params.destination}/request'
         return self._control_plane_manager.publish_message_single(
@@ -1208,26 +1463,6 @@ class IntersectService(IntersectEventObserver):
             event_meta.content_type,
             headers,
             persist=True,
-        )
-
-    def _make_error_message_headers(
-        self, original_headers: UserspaceMessageHeaders
-    ) -> dict[str, str]:
-        """Generate an error message.
-
-        Params:
-          original_headers: The original message headers
-        Returns:
-          the headers we will send as a reply
-        """
-        return create_userspace_message_headers(
-            source=original_headers.destination,
-            destination=original_headers.source,
-            data_handler=IntersectDataHandler.MESSAGE,
-            operation_id=original_headers.operation_id,
-            campaign_id=original_headers.campaign_id,
-            request_id=original_headers.request_id,
-            message_state='ERROR',
         )
 
     def _send_lifecycle_message(self, lifecycle_type: LifecycleType, payload: bytes) -> None:

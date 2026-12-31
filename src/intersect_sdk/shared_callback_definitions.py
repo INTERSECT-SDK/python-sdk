@@ -4,6 +4,7 @@ from typing import Annotated, Any, TypeAlias
 
 from intersect_sdk_common import (
     IntersectDataHandler,
+    IntersectEncryptionScheme,
     IntersectMimeType,
 )
 from intersect_sdk_common.constants import CAPABILITY_REGEX, SYSTEM_OF_SYSTEM_REGEX
@@ -70,6 +71,16 @@ class IntersectDirectMessageParams(BaseModel):
     The IntersectDataHandler you want to use (most people can just use IntersectDataHandler.MESSAGE here, unless your data is very large)
 
     default: IntersectDataHandler.MESSAGE
+    """
+
+    encryption_scheme: IntersectEncryptionScheme = 'NONE'
+    """
+    How you want to encrypt the payload. The Service will encrypt its response in the same way. The operation has to support this scheme, see its "encryption_schemes" in the schema.
+
+    If you use 'RSA_AES_2048', only the Service will be able to read the payload, even if somebody else has access to the message broker or the data store.
+    The SDK automatically obtains the public key of the Service. The rest of the message (i.e. the operation and the addresses) is not encrypted.
+
+    default: 'NONE'
     """
 
     # pydantic config

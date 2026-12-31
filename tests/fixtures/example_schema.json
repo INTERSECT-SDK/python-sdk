@@ -9,7 +9,39 @@
   "defaultContentType": "application/json",
   "capabilities": {
     "intersect_sdk": {
-      "endpoints": {},
+      "endpoints": {
+        "get_public_key": {
+          "publish": {
+            "message": {
+              "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
+              "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE"
+              ],
+              "traits": {
+                "$ref": "#/components/messageTraits/commonHeaders"
+              },
+              "payload": {
+                "$ref": "#/components/schemas/IntersectPublicKey"
+              }
+            },
+            "description": "Get the public key which has to be used for encrypted requests to this Service.\n\nINTERSECT-SDK Clients and Services do this automatically."
+          },
+          "subscribe": {
+            "message": {
+              "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
+              "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE"
+              ],
+              "traits": {
+                "$ref": "#/components/messageTraits/commonHeaders"
+              }
+            },
+            "description": "Get the public key which has to be used for encrypted requests to this Service.\n\nINTERSECT-SDK Clients and Services do this automatically."
+          }
+        }
+      },
       "events": {},
       "status": {
         "$ref": "#/components/schemas/IntersectCoreStatus"
@@ -23,6 +55,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -43,6 +79,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -65,6 +105,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "image/png",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -80,6 +124,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "image/png",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -98,6 +146,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -115,6 +167,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -133,6 +189,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -150,6 +210,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -176,6 +240,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -189,6 +257,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -219,6 +291,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -232,6 +308,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -255,6 +335,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -268,6 +352,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -283,6 +371,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -310,6 +402,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -328,6 +424,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -343,6 +443,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -360,6 +464,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -373,6 +481,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -390,6 +502,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -403,6 +519,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               }
@@ -414,6 +534,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -427,6 +551,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               }
@@ -438,6 +566,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -452,6 +584,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -467,6 +603,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -481,6 +621,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -498,6 +642,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -513,6 +661,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -537,6 +689,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -554,6 +710,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -573,6 +733,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -587,6 +751,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -602,6 +770,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -619,6 +791,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -635,6 +811,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -656,6 +836,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -673,6 +857,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -685,6 +873,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -699,6 +891,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -713,6 +909,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -730,6 +930,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -750,6 +954,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -769,6 +977,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -809,6 +1021,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               }
@@ -821,6 +1037,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -835,6 +1055,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -852,6 +1076,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -871,6 +1099,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -892,6 +1124,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -905,6 +1141,10 @@
             "message": {
               "schemaFormat": "application/vnd.aai.asyncapi+json;version=2.6.0",
               "contentType": "application/json",
+              "encryption_schemes": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
               "traits": {
                 "$ref": "#/components/messageTraits/commonHeaders"
               },
@@ -996,6 +1236,20 @@
   },
   "components": {
     "schemas": {
+      "IntersectPublicKey": {
+        "description": "The public key which must be used to encrypt requests to a Service.",
+        "properties": {
+          "public_key": {
+            "title": "Public Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "public_key"
+        ],
+        "title": "IntersectPublicKey",
+        "type": "object"
+      },
       "IntersectCoreStatus": {
         "description": "Core status information about the INTERSECT-SDK Service as a whole.",
         "properties": {
@@ -1340,6 +1594,29 @@
               ],
               "title": "Message State",
               "type": "string"
+            },
+            "encryption_scheme": {
+              "default": "NONE",
+              "description": "How the payload is encrypted. A Service always responds with the scheme of the request, unless it was not able to decrypt the request.",
+              "enum": [
+                "NONE",
+                "RSA_AES_2048"
+              ],
+              "title": "Encryption Scheme",
+              "type": "string"
+            },
+            "requester_public_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Public key which the Service uses to encrypt its response. Only needed on request messages which use encryption.",
+              "title": "Requester Public Key"
             }
           },
           "required": [
