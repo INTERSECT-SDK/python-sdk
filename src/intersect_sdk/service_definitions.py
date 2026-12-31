@@ -13,15 +13,20 @@ If you are not able to create a schema, the service will refuse to start.
 
 import functools
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any
+from typing import Annotated, Any, get_args
 
-from intersect_sdk_common import IntersectDataHandler, IntersectMimeType
-from pydantic import BaseModel, ConfigDict, field_validator, validate_call
+from intersect_sdk_common import (
+    IntersectDataHandler,
+    IntersectEncryptionScheme,
+    IntersectMimeType,
+)
+from pydantic import BaseModel, ConfigDict, Field, field_validator, validate_call
 from typing_extensions import final
 
 from ._internal.constants import (
     BASE_RESPONSE_ATTR,
     BASE_STATUS_ATTR,
+    ENCRYPTION_SCHEMES,
     REQUEST_CONTENT,
     RESPONSE_CONTENT,
     RESPONSE_DATA,
@@ -85,6 +90,8 @@ def intersect_message(
     response_data_transfer_handler: IntersectDataHandler = IntersectDataHandler.MESSAGE,
     response_content_type: IntersectMimeType = 'application/json',
     strict_request_validation: bool = False,
+    encryption_schemes: Annotated[set[IntersectEncryptionScheme], Field(min_length=1)]
+    | None = None,
 ) -> Callable[..., Any]:
     """Use this annotation to mark your capability method as an entrypoint to external requests.
 
@@ -133,6 +140,9 @@ def intersect_message(
       - strict_request_validation: if this is set to True, use pydantic strict validation for requests - otherwise, use lenient validation (default: False)
         See https://docs.pydantic.dev/latest/concepts/conversion_table/ for more info about this.
         NOTE: If you are using a Mapping type (i.e. Dict) with integer or float keys, you MUST leave this on False.
+      - encryption_schemes: how requests to this function are allowed to be encrypted. The response is always encrypted in the same way as the request.
+        By default, every scheme is allowed, so the sender of the request decides if they want to use encryption.
+        To enforce encryption, set this to {'RSA_AES_2048'} . To forbid encryption, set this to {'NONE'} .
     """
 
     def inner_decorator(func: Callable[..., Any]) -> Callable[..., Any]:
@@ -151,6 +161,11 @@ def intersect_message(
         setattr(__intersect_sdk_wrapper, REQUEST_CONTENT, request_content_type)
         setattr(__intersect_sdk_wrapper, RESPONSE_CONTENT, response_content_type)
         setattr(__intersect_sdk_wrapper, RESPONSE_DATA, response_data_transfer_handler)
+        setattr(
+            __intersect_sdk_wrapper,
+            ENCRYPTION_SCHEMES,
+            frozenset(encryption_schemes or get_args(IntersectEncryptionScheme)),
+        )
         setattr(__intersect_sdk_wrapper, STRICT_VALIDATION, strict_request_validation)
         setattr(__intersect_sdk_wrapper, SHUTDOWN_KEYS, set(ignore_keys) if ignore_keys else set())
 
@@ -197,6 +212,8 @@ def intersect_status(
         setattr(__intersect_sdk_wrapper, REQUEST_CONTENT, 'application/json')
         setattr(__intersect_sdk_wrapper, RESPONSE_CONTENT, 'application/json')
         setattr(__intersect_sdk_wrapper, RESPONSE_DATA, IntersectDataHandler.MESSAGE)
+        # statuses are regularly broadcast without encryption, so there's no point in encrypting them here
+        setattr(__intersect_sdk_wrapper, ENCRYPTION_SCHEMES, frozenset({'NONE'}))
         setattr(__intersect_sdk_wrapper, STRICT_VALIDATION, False)
         setattr(__intersect_sdk_wrapper, SHUTDOWN_KEYS, set())
 

@@ -101,3 +101,10 @@ def test_staticmethod_invalids() -> None:
             def bad_annotations(param: bool) -> bool: ...
 
     assert 'The `@staticmethod` decorator should be applied after `@intersect_status`' in str(ex2)
+
+
+@pytest.mark.parametrize('schemes', [set(), {'ROT13'}, {'NONE', 'ROT13'}])
+def test_invalid_encryption_schemes(schemes: set[str]) -> None:
+    with pytest.raises(ValidationError) as ex:
+        intersect_message(encryption_schemes=schemes)
+    assert 'encryption_schemes' in str(ex)

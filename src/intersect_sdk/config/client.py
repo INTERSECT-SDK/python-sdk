@@ -45,5 +45,17 @@ class IntersectClientConfig(BaseModel):
     (default: False)
     """
 
+    private_key: SecretStr | None = None
+    """
+    RSA private key (PEM format, at least 2048 bits), used to decrypt messages which were encrypted for this application.
+
+    By default, a new key is generated every time the application starts. You usually don't need to change this.
+    """
+
+    private_key_password: SecretStr | None = None
+    """
+    The password of the private key, if it has one.
+    """
+
     # pydantic config
     model_config = ConfigDict(revalidate_instances='always', extra='forbid')

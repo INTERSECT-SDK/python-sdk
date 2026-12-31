@@ -11,8 +11,10 @@ import time
 from typing import final
 
 import psutil
+from intersect_sdk_common.encryption import IntersectKeyRing
 
-from ...service_definitions import intersect_status
+from ..._internal.encryption import IntersectPublicKey
+from ...service_definitions import intersect_message, intersect_status
 from ..base import IntersectBaseCapabilityImplementation
 from .status import IntersectCoreStatus
 
@@ -31,8 +33,14 @@ class IntersectSdkCoreCapability(IntersectBaseCapabilityImplementation):
     by a user to call their capability 'intersect_sdk' will always fail.
     """
 
-    def __init__(self) -> None:  # noqa: D107
+    def __init__(self, keyring: IntersectKeyRing) -> None:
+        """Constructor, only called by the IntersectService class.
+
+        Params:
+          - keyring: the private keys of the Service
+        """
         super().__init__()
+        self._keyring = keyring
         self.process = psutil.Process(os.getpid())
         """psutil.Process caches most functions it calls after it calls the function once, so just save the object itself"""
 
@@ -58,3 +66,11 @@ class IntersectSdkCoreCapability(IntersectBaseCapabilityImplementation):
             disk_total=disk_info.total,
             disk_usage_percentage=disk_info.percent,
         )
+
+    @intersect_message(encryption_schemes={'NONE'})
+    def get_public_key(self) -> IntersectPublicKey:
+        """Get the public key which has to be used for encrypted requests to this Service.
+
+        INTERSECT-SDK Clients and Services do this automatically.
+        """
+        return IntersectPublicKey(public_key=self._keyring.public_key)

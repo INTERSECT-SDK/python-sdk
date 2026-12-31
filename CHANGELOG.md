@@ -6,6 +6,16 @@ We follow [Common Changelog](https://common-changelog.org/) formatting for this 
 
 _If you are upgrading: please see [`UPGRADING.md`](UPGRADING.md)._
 
+### Added
+
+- Payloads of requests and responses can be encrypted by setting `encryption_scheme='RSA_AES_2048'` on `IntersectDirectMessageParams`. Operations can enforce or forbid this with the `encryption_schemes` argument of `@intersect_message`. ([issue](https://github.com/INTERSECT-SDK/python-sdk/issues/30))
+- Added `private_key` and `private_key_password` to `IntersectServiceConfig` and `IntersectClientConfig`, and `rotate_encryption_key()` to `IntersectService` and `IntersectClient`
+- Every Service has the operation `intersect_sdk.get_public_key`
+
+### Fixed
+
+- Clients and service-to-service requests can send binary payloads
+
 ### Changed
 
 - Services and Clients obtain their broker and data store configuration from the Registry Service, and will ask for new credentials if the broker rejects the current ones ([issue](https://github.com/INTERSECT-SDK/python-sdk/issues/31))

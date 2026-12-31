@@ -77,6 +77,32 @@ def test_schema_comparison():
     assert expected_schema == actual_schema
 
 
+def test_encryption_schemes_in_schema() -> None:
+    class Capability(IntersectBaseCapabilityImplementation):
+        intersect_sdk_capability_name = 'encryption'
+
+        @intersect_message
+        def default(self) -> str: ...
+
+        @intersect_message(encryption_schemes={'RSA_AES_2048'})
+        def only_encrypted(self) -> str: ...
+
+    capabilities = get_schema_from_capability_implementations([Capability], TEST_ADDRESS)[
+        'capabilities'
+    ]
+
+    def schemes(capability: str, function: str) -> list[str]:
+        channel = capabilities[capability]['endpoints'][function]
+        request = channel['publish']['message']['encryption_schemes']
+        assert request == channel['subscribe']['message']['encryption_schemes']
+        return request
+
+    assert schemes('encryption', 'default') == ['NONE', 'RSA_AES_2048']
+    assert schemes('encryption', 'only_encrypted') == ['RSA_AES_2048']
+    # must always be possible to get the key without having it
+    assert schemes('intersect_sdk', 'get_public_key') == ['NONE']
+
+
 def test_verify_status_fn() -> None:
     # NOTE: this construction will not include the default intersect_sdk capability, however this is an internal function which is normally only called after that capability is injected
     (schema, function_map, _, status_list) = (
@@ -181,5 +207,6 @@ def test_single_discriminator() -> None:
     schema = get_schema_from_capability_implementations([Capability], TEST_ADDRESS)
     assert sorted(schema['components']['schemas'].keys()) == [
         'IntersectCoreStatus',
+        'IntersectPublicKey',
         'Model',
     ]
