@@ -56,6 +56,10 @@ dev = [
   "uvicorn",
 ]
 
+# TODO: remove this and require the first release of intersect-sdk-common with encryption support, before releasing the SDK
+[tool.uv.sources]
+intersect-sdk-common = { git = "https://github.com/INTERSECT-SDK/intersect-python-common.git", branch = "30-add-encryption" }
+
 [build-system]
 requires = ["uv_build>=0.10.2,<0.11.0"]
 build-backend = "uv_build"
