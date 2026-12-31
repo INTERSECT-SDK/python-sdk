@@ -2,32 +2,26 @@
 
 from typing import Annotated
 
-from intersect_sdk_common import (
-    ControlPlaneConfig,
-    DataStoreConfigMap,
-    HierarchyConfig,
-)
-from pydantic import BaseModel, ConfigDict, Field, PositiveFloat
+from intersect_sdk_common.config import HIERARCHY_REGEX
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, PositiveFloat, SecretStr
 
 
 class IntersectServiceConfig(BaseModel):
     """The user-provided configuration needed to integrate with INTERSECT."""
 
-    hierarchy: HierarchyConfig
+    registry_service_url: HttpUrl
     """
-    Configuration of the System-of-System representation
-    """
-
-    brokers: Annotated[list[ControlPlaneConfig], Field(min_length=1)]
-    """
-    Configurations for any message brokers the application should attach to
-
-    use literal "discovery" string to discover brokers, use list of brokers otherwise
+    URL of the INTERSECT Registry Service, which provides us with everything needed to connect to the broker and the data stores.
     """
 
-    data_stores: Annotated[DataStoreConfigMap, Field(default_factory=lambda: DataStoreConfigMap())]
+    api_key: Annotated[SecretStr, Field(min_length=1)]
     """
-    Configurations for any data stores the application should talk to
+    API key which the Registry Service generated for your Service.
+    """
+
+    service_name: Annotated[str, Field(pattern=f'^{HIERARCHY_REGEX}$')]
+    """
+    The name which you reserved for your Service on the Registry Service.
     """
 
     status_interval: PositiveFloat = Field(default=300.0, ge=30.0, lt=1500.0)
@@ -41,4 +35,4 @@ class IntersectServiceConfig(BaseModel):
     """
 
     # pydantic config
-    model_config = ConfigDict(revalidate_instances='always')
+    model_config = ConfigDict(revalidate_instances='always', extra='forbid')

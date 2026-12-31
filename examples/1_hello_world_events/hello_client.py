@@ -63,21 +63,14 @@ if __name__ == '__main__':
     In most cases, everything under from_config_file should come from a configuration file, command line arguments, or environment variables.
     """
     from_config_file = {
-        'brokers': [
-            {
-                'username': 'intersect_username',
-                'password': 'intersect_password',
-                'port': 1883,
-                'protocol': 'mqtt5.0',
-            },
-        ],
+        'registry_service_url': 'http://localhost:8001',
+        'api_key': 'example-client-key',
     }
     """
     step two: construct the initial messages you want to send. In this case we will only send a single starting message.
 
-    - The destination should match info.title in the service's schema. Another way to look at this is to see the service's
-      HierarchyConfig, and then write it as a single string: <ORGANIZATION>.<FACILITY>.<SYSTEM>.<SUBSYSTEM>.<SERVICE> .
-      If you don't have a subsystem, use a "-" character instead.
+    - The destination should match info.title in the service's schema. It always has the format <SYSTEM NAME>/<SERVICE NAME> ,
+      where the system name is determined by the registry service.
     - The operation should match one of the channels listed in the schema. In this case, 'say_hello_to_name' is the only
       operation exposed in the service.
     - The payload should represent what you want to send to the service's operation. You can determine the valid format
@@ -86,14 +79,14 @@ if __name__ == '__main__':
     """
     initial_messages = [
         IntersectDirectMessageParams(
-            destination='hello-organization.hello-facility.hello-system.hello-subsystem.hello-service',
+            destination='example-system/hello-service',
             operation='HelloExample.say_hello_to_name',
             payload='hello_client',
         )
     ]
     events = [
         IntersectEventMessageParams(
-            hierarchy='hello-organization.hello-facility.hello-system.hello-subsystem.hello-service',
+            hierarchy='example-system/hello-service',
             capability_name='HelloExample',
             event_name='hello_event',
         )

@@ -45,7 +45,8 @@ Docker
 Backing Services (Brokers, Data planes)
 ---------------------------------------
 
-A Docker Compose configuration for SDK development is included below. This sets up the primary backing services (message brokers, data storage layers) needed to use INTERSECT.
+A Docker Compose configuration for SDK development is included below. This sets up the primary backing services (registry services, message broker, data storage layer) needed to use INTERSECT.
+There are two registry services: the one on port 8001 provides Services and Clients with MQTT credentials, and the one on port 8002 provides them with AMQP credentials.
 
 Note that this configuration is meant for testing, and should not be included in production.
 

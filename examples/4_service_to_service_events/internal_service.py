@@ -10,7 +10,6 @@ import time
 from typing import ClassVar
 
 from intersect_sdk import (
-    HierarchyConfig,
     IntersectBaseCapabilityImplementation,
     IntersectEventDefinition,
     IntersectService,
@@ -46,23 +45,11 @@ class InternalServiceCapabilityImplementation(IntersectBaseCapabilityImplementat
 
 if __name__ == '__main__':
     from_config_file = {
-        'brokers': [
-            {
-                'username': 'intersect_username',
-                'password': 'intersect_password',
-                'port': 5672,
-                'protocol': 'amqp0.9.1',
-            },
-        ],
+        'registry_service_url': 'http://localhost:8002',
+        'api_key': 'example-service-key',
     }
     config = IntersectServiceConfig(
-        hierarchy=HierarchyConfig(
-            organization='example-organization',
-            facility='example-facility',
-            system='example-system',
-            subsystem='example-subsystem',
-            service='internal-service',
-        ),
+        service_name='internal-service',
         status_interval=30.0,
         **from_config_file,
     )

@@ -14,7 +14,7 @@ authors = [
   { name = "Rick Archibald", email = "archibaldrk@ornl.gov" },
   { name = "Addi Malviya Thakur", email = "malviyaa@ornl.gov" },
 ]
-version = "0.9.3"
+version = "0.10.0a1"
 readme = "README.md"
 license = { text = "BSD-3-Clause" }
 requires-python = ">=3.10,<4.0"
@@ -28,10 +28,11 @@ classifiers = [
 ]
 dependencies = [
   "pydantic>=2.7.0",
-  "intersect-sdk-common>=0.9.6,<0.10.0",
+  "intersect-sdk-common>=0.10.0a3,<0.11.0",
   "jsonschema[format-nongpl]>=4.21.1",   # extras necessary for enforcing formats
   #"brotli>=1.1.0", # TODO - add this dependency when we add compression
   "psutil>=7.0.0",
+  "urllib3>=2.0.0",
 ]
 
 [project.urls]

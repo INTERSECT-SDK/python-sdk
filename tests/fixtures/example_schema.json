@@ -1,8 +1,8 @@
 {
   "asyncapi": "2.6.0",
-  "x-intersect-version": "0.9.6",
+  "x-intersect-version": "0.10.0",
   "info": {
-    "title": "test.test.test.test.test",
+    "title": "example-system/test-service",
     "description": "INTERSECT schema",
     "version": "0.0.0"
   },
@@ -1298,13 +1298,13 @@
             },
             "source": {
               "description": "source of the message",
-              "pattern": "^[a-z0-9][-a-z0-9.]*[-a-z0-9]$",
+              "pattern": "^[a-z0-9][-a-z0-9/]*[-a-z0-9]$",
               "title": "Source",
               "type": "string"
             },
             "destination": {
               "description": "destination of the message",
-              "pattern": "^[a-z0-9][-a-z0-9.]*[-a-z0-9]$",
+              "pattern": "^[a-z0-9][-a-z0-9/]*[-a-z0-9]$",
               "title": "Destination",
               "type": "string"
             },
@@ -1328,9 +1328,17 @@
               "description": "Code signifying where data is stored.",
               "type": "string"
             },
-            "has_error": {
-              "description": "If this value is True, the payload will contain the error message (a string)",
-              "title": "Has Error",
+            "message_state": {
+              "default": "COMPLETE",
+              "description": "If request message - always COMPLETE. If response message: Current state of the request as handled by the Service. COMPLETE = finished processing with success. ERROR = finished processing with error. Other responses indicate that processing is ongoing.",
+              "enum": [
+                "ERROR",
+                "DATA_REQUEST_PROCESSING_STARTED",
+                "USER_FUNCTION_PROCESSING_STARTED",
+                "DATA_RESPONSE_PROCESSING_STARTED",
+                "COMPLETE"
+              ],
+              "title": "Message State",
               "type": "string"
             }
           },
@@ -1357,7 +1365,7 @@
             },
             "source": {
               "description": "source of the message",
-              "pattern": "^[a-z0-9][-a-z0-9.]*[-a-z0-9]$",
+              "pattern": "^[a-z0-9][-a-z0-9/]*[-a-z0-9]$",
               "title": "Source",
               "type": "string"
             },

@@ -5,8 +5,6 @@ from typing import TYPE_CHECKING, Any, Protocol
 if TYPE_CHECKING:
     from uuid import UUID
 
-    from intersect_sdk_common import HierarchyConfig
-
     from ..client_callback_definitions import INTERSECT_CLIENT_EVENT_CALLBACK_TYPE
     from ..service_callback_definitions import (
         INTERSECT_SERVICE_RESPONSE_CALLBACK_TYPE,
@@ -52,7 +50,7 @@ class IntersectEventObserver(Protocol):
 
     def register_event(
         self,
-        service: HierarchyConfig,
+        service: str,
         capability_name: str,
         event_name: str,
         response_handler: INTERSECT_CLIENT_EVENT_CALLBACK_TYPE,
@@ -60,7 +58,7 @@ class IntersectEventObserver(Protocol):
         """Observed entity (capability) tells observer (i.e. service) to subscribe to a specific event.
 
         Params:
-          - service: HierarchyConfig of the service we want to talk to
+          - service: address of the service we want to talk to: `<SYSTEM NAME>/<SERVICE NAME>`
           - capability_name: name of capability which will fire off the event
           - event_name: name of event to subscribe to
           - response_handler: callback for how to handle the reception of an event
