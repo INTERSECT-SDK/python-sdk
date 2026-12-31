@@ -1,14 +1,11 @@
-from hashlib import sha384
+from typing import Literal
 
 
-def get_service_queue_name(routing_key: str) -> str:
-    """Generate a valid queue name from the routing key.
+def get_service_queue_name(
+    service_name: str, message_type: Literal['request', 'response', 'events']
+) -> str:
+    """Get the name of one of the Service's queues.
 
-    We want to always be able to generate the same queue name from the routing key every time,
-    so we don't use UUIDs or want the broker to generate a key name.
-
-    We must also keep the length under 128 characters.
-
-    See https://www.rabbitmq.com/docs/queues#names for a complete reference.
+    The Registry Service creates these queues, so this always has to match how the Registry Service names them.
     """
-    return sha384(routing_key.encode()).hexdigest()
+    return f'SVC_{service_name}-{message_type}'

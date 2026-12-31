@@ -132,7 +132,7 @@ def test_functions_handle_requests() -> None:
         def mock_request_flow(self, fake_request_value: str) -> UUID:
             return self.intersect_sdk_call_service(
                 IntersectDirectMessageParams(
-                    destination='fake.fake.fake.fake.fake',
+                    destination='fake-system/fake-service',
                     operation='Fake.fake',
                     payload=fake_request_value,
                 ),
@@ -162,6 +162,6 @@ def test_functions_handle_requests() -> None:
     assert req.payload == body
 
     # mock calling the response handler
-    res('fake.fake.fake.fake.fake', 'Fake.fake', False, 'pong')
+    res('fake-system/fake-service', 'Fake.fake', False, 'pong')
     assert len(capability.tracked_responses) == 1
     assert capability.tracked_responses[0] == 'pong'

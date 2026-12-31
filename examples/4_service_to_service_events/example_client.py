@@ -54,20 +54,14 @@ class SampleOrchestrator:
 
 if __name__ == '__main__':
     from_config_file = {
-        'brokers': [
-            {
-                'username': 'intersect_username',
-                'password': 'intersect_password',
-                'port': 5672,
-                'protocol': 'amqp0.9.1',
-            },
-        ],
+        'registry_service_url': 'http://localhost:8002',
+        'api_key': 'example-client-key',
     }
 
     # Listen for an event on the exposed service
     events = [
         IntersectEventMessageParams(
-            hierarchy='example-organization.example-facility.example-system.example-subsystem.exposed-service',
+            hierarchy='example-system/exposed-service',
             capability_name='ExposedServiceCapability',
             event_name='exposed_service_event',
         )

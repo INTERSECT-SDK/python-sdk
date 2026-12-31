@@ -1,8 +1,8 @@
 {
   "asyncapi": "2.6.0",
-  "x-intersect-version": "0.9.6",
+  "x-intersect-version": "0.10.0",
   "info": {
-    "title": "counting-organization.counting-facility.counting-system.counting-subsystem.counting-service",
+    "title": "example-system/counting-service",
     "description": "INTERSECT schema",
     "version": "0.0.0"
   },
@@ -188,28 +188,11 @@
         "title": "CountingServiceCapabilityImplementationState",
         "type": "object"
       },
-      "__CountingServiceCapabilityImplementationState": {
-        "description": "We can't just use any class to represent state. This class either needs to extend Pydantic's BaseModel class, or be a dataclass. Both the Python standard library's dataclass and Pydantic's dataclass are valid.",
-        "properties": {
-          "count": {
-            "default": 0,
-            "minimum": 0,
-            "title": "Count",
-            "type": "integer"
-          },
-          "counting": {
-            "default": false,
-            "title": "Counting",
-            "type": "boolean"
-          }
-        },
-        "title": "CountingServiceCapabilityImplementationState",
-        "type": "object"
-      },
       "CountingServiceCapabilityImplementationResponse": {
+        "description": "This class is used as a reply to messages which may not do anything.\n\nIt's also an example of using a dataclass instead of Pydantic's BaseModel.",
         "properties": {
           "state": {
-            "$ref": "#/components/schemas/__CountingServiceCapabilityImplementationState"
+            "$ref": "#/components/schemas/CountingServiceCapabilityImplementationState"
           },
           "success": {
             "title": "Success",
@@ -246,13 +229,13 @@
             },
             "source": {
               "description": "source of the message",
-              "pattern": "^[a-z0-9][-a-z0-9.]*[-a-z0-9]$",
+              "pattern": "^[a-z0-9][-a-z0-9/]*[-a-z0-9]$",
               "title": "Source",
               "type": "string"
             },
             "destination": {
               "description": "destination of the message",
-              "pattern": "^[a-z0-9][-a-z0-9.]*[-a-z0-9]$",
+              "pattern": "^[a-z0-9][-a-z0-9/]*[-a-z0-9]$",
               "title": "Destination",
               "type": "string"
             },
@@ -276,9 +259,17 @@
               "description": "Code signifying where data is stored.",
               "type": "string"
             },
-            "has_error": {
-              "description": "If this value is True, the payload will contain the error message (a string)",
-              "title": "Has Error",
+            "message_state": {
+              "default": "COMPLETE",
+              "description": "If request message - always COMPLETE. If response message: Current state of the request as handled by the Service. COMPLETE = finished processing with success. ERROR = finished processing with error. Other responses indicate that processing is ongoing.",
+              "enum": [
+                "ERROR",
+                "DATA_REQUEST_PROCESSING_STARTED",
+                "USER_FUNCTION_PROCESSING_STARTED",
+                "DATA_RESPONSE_PROCESSING_STARTED",
+                "COMPLETE"
+              ],
+              "title": "Message State",
               "type": "string"
             }
           },
@@ -305,7 +296,7 @@
             },
             "source": {
               "description": "source of the message",
-              "pattern": "^[a-z0-9][-a-z0-9.]*[-a-z0-9]$",
+              "pattern": "^[a-z0-9][-a-z0-9/]*[-a-z0-9]$",
               "title": "Source",
               "type": "string"
             },

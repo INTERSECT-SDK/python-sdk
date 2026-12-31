@@ -4,7 +4,6 @@ import logging
 from abc import ABC, abstractmethod
 
 from intersect_sdk import (
-    HierarchyConfig,
     IntersectBaseCapabilityImplementation,
     IntersectService,
     IntersectServiceConfig,
@@ -28,24 +27,12 @@ def run_service(capability: P_ngBaseCapabilityImplementation) -> None:
     The interesting configuration mostly happens in the Client, look at that one for details.
     """
     from_config_file = {
-        'brokers': [
-            {
-                'username': 'intersect_username',
-                'password': 'intersect_password',
-                'port': 5672,
-                'protocol': 'amqp0.9.1',
-            },
-        ],
+        'registry_service_url': 'http://localhost:8002',
+        'api_key': 'example-service-key',
     }
     service_name = capability.__class__.__name__[:4].lower()
     config = IntersectServiceConfig(
-        hierarchy=HierarchyConfig(
-            organization='p-ng-organization',
-            facility='p-ng-facility',
-            system='p-ng-system',
-            subsystem='p-ng-subsystem',
-            service=f'{service_name}-service',
-        ),
+        service_name=f'{service_name}-service',
         status_interval=30.0,
         **from_config_file,
     )

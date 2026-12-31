@@ -7,7 +7,7 @@ from referencing.exceptions import Unresolvable
 from referencing.jsonschema import DRAFT202012
 
 from intersect_sdk.schema import get_schema_from_capability_implementations
-from tests.fixtures.example_schema import FAKE_HIERARCHY_CONFIG, DummyCapabilityImplementation
+from tests.fixtures.example_schema import TEST_ADDRESS, DummyCapabilityImplementation
 
 
 def get_fixture_path(fixture: str) -> Path:
@@ -50,6 +50,6 @@ def test_generated_schema_refs_resolve() -> None:
     """Assert that the INTERSECT-SDK can generate a schema with valid $ref entries."""
     schema = get_schema_from_capability_implementations(
         [DummyCapabilityImplementation],
-        FAKE_HIERARCHY_CONFIG,
+        TEST_ADDRESS,
     )
     assert_refs_resolve(schema)

@@ -39,7 +39,7 @@ class SampleOrchestrator:
             # wait 5 seconds before stopping the counter. "Count" in response will be approx. 6
             (
                 IntersectDirectMessageParams(
-                    destination='counting-organization.counting-facility.counting-system.counting-subsystem.counting-service',
+                    destination='example-system/counting-service',
                     operation='CountingExample.stop_count',
                     payload=None,
                 ),
@@ -48,7 +48,7 @@ class SampleOrchestrator:
             # start the counter up again - it will not be 0 at this point! "Count" in response will be approx. 7
             (
                 IntersectDirectMessageParams(
-                    destination='counting-organization.counting-facility.counting-system.counting-subsystem.counting-service',
+                    destination='example-system/counting-service',
                     operation='CountingExample.start_count',
                     payload=None,
                 ),
@@ -57,7 +57,7 @@ class SampleOrchestrator:
             # reset the counter, but have it immediately start running again. "Count" in response will be approx. 10
             (
                 IntersectDirectMessageParams(
-                    destination='counting-organization.counting-facility.counting-system.counting-subsystem.counting-service',
+                    destination='example-system/counting-service',
                     operation='CountingExample.reset_count',
                     payload=True,
                 ),
@@ -66,7 +66,7 @@ class SampleOrchestrator:
             # reset the counter, but don't have it run again. "Count" in response will be approx. 6
             (
                 IntersectDirectMessageParams(
-                    destination='counting-organization.counting-facility.counting-system.counting-subsystem.counting-service',
+                    destination='example-system/counting-service',
                     operation='CountingExample.reset_count',
                     payload=False,
                 ),
@@ -75,7 +75,7 @@ class SampleOrchestrator:
             # start the counter back up. "Count" in response will be approx. 1
             (
                 IntersectDirectMessageParams(
-                    destination='counting-organization.counting-facility.counting-system.counting-subsystem.counting-service',
+                    destination='example-system/counting-service',
                     operation='CountingExample.start_count',
                     payload=None,
                 ),
@@ -84,7 +84,7 @@ class SampleOrchestrator:
             # finally, stop the counter one last time. "Count" in response will be approx. 4
             (
                 IntersectDirectMessageParams(
-                    destination='counting-organization.counting-facility.counting-system.counting-subsystem.counting-service',
+                    destination='example-system/counting-service',
                     operation='CountingExample.stop_count',
                     payload=None,
                 ),
@@ -136,21 +136,15 @@ class SampleOrchestrator:
 
 if __name__ == '__main__':
     from_config_file = {
-        'brokers': [
-            {
-                'username': 'intersect_username',
-                'password': 'intersect_password',
-                'port': 1883,
-                'protocol': 'mqtt5.0',
-            },
-        ],
+        'registry_service_url': 'http://localhost:8001',
+        'api_key': 'example-client-key',
     }
 
     # The counter will start after the initial message.
     # If the service is already active and counting, this may do nothing.
     initial_messages = [
         IntersectDirectMessageParams(
-            destination='counting-organization.counting-facility.counting-system.counting-subsystem.counting-service',
+            destination='example-system/counting-service',
             operation='CountingExample.start_count',
             payload=None,
         )

@@ -8,12 +8,11 @@ NOTE: While users should generally not need to ever import this class directly, 
 import datetime
 import os
 import time
-from typing import Dict, final
+from typing import final
 
 import psutil
 
-from ...service_definitions import intersect_message, intersect_status
-from ..._internal.encryption.models import IntersectEncryptionPublicKey  
+from ...service_definitions import intersect_status
 from ..base import IntersectBaseCapabilityImplementation
 from .status import IntersectCoreStatus
 
@@ -37,7 +36,6 @@ class IntersectSdkCoreCapability(IntersectBaseCapabilityImplementation):
         self.process = psutil.Process(os.getpid())
         """psutil.Process caches most functions it calls after it calls the function once, so just save the object itself"""
 
-
     @intersect_status
     def system_capability(self) -> IntersectCoreStatus:
         """The status of this Capability reflects core system information which is okay to broadcast across the INTERSECT-SDK system.
@@ -60,9 +58,3 @@ class IntersectSdkCoreCapability(IntersectBaseCapabilityImplementation):
             disk_total=disk_info.total,
             disk_usage_percentage=disk_info.percent,
         )
-    
-    @intersect_message()
-    def get_public_key(self) -> Dict[str, str]:
-        """Returns the public key for clients / services to use for encryption"""
-        return IntersectEncryptionPublicKey(public_key=self._public_key_pem)
-

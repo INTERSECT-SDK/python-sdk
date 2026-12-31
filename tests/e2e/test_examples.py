@@ -16,6 +16,7 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -28,10 +29,18 @@ def path_to_pymodule(p: Path) -> str:
     return str(p).replace(os.path.sep, '.')[:-3]
 
 
+def wait_until_started(proc: subprocess.Popen, log: Path, timeout: float = 30.0) -> None:
+    """Wait for the service to be connected, so that it's able to receive the messages of the client."""
+    deadline = time.time() + timeout
+    while 'Service startup complete' not in log.read_text():
+        assert proc.poll() is None, f'service terminated on startup:\n{log.read_text()}'
+        assert time.time() < deadline, f'service did not start:\n{log.read_text()}'
+        time.sleep(0.1)
+
+
 def run_example_test(
     example: str,
     timeout: int = 60,
-    client_wait_time: float = 1.0,
     client_command_args: list[str] | None = None,
 ) -> str:
     # convert all files to module syntax
@@ -42,25 +51,37 @@ def run_example_test(
     if client_command_args is None:
         client_command_args = []
 
-    service_procs = [
-        subprocess.Popen([sys.executable, '-m', file])  # noqa: S603
-        for file in service_modules
-    ]
-    # make sure all service processes have been initialized before starting client process
-    time.sleep(client_wait_time)
-    try:
-        client_output = subprocess.run(  # noqa: S603 (make sure repository is arranged such that this command is safe to run)
-            [sys.executable, '-m', client_module, *client_command_args],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
-        assert client_output.returncode == 0
-        return client_output.stdout
-    finally:
-        for proc in service_procs:
-            os.kill(proc.pid, signal.SIGINT)
+    service_procs = []
+    with tempfile.TemporaryDirectory() as log_dir:
+        try:
+            for module in service_modules:
+                log = Path(log_dir) / module
+                with log.open('w') as f:
+                    proc = subprocess.Popen([sys.executable, '-m', module], stdout=f, stderr=f)  # noqa: S603
+                service_procs.append((proc, log))
+            for proc, log in service_procs:
+                wait_until_started(proc, log)
+            # subscriptions are confirmed by the broker shortly after startup
+            time.sleep(1.0)
+            client_output = subprocess.run(  # noqa: S603 (make sure repository is arranged such that this command is safe to run)
+                [sys.executable, '-m', client_module, *client_command_args],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+            assert client_output.returncode == 0
+            return client_output.stdout
+        finally:
+            for proc, _ in service_procs:
+                if proc.poll() is None:
+                    os.kill(proc.pid, signal.SIGINT)
+            # don't let the next test start while the service is still connected
+            for proc, _ in service_procs:
+                try:
+                    proc.wait(20)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
 
 
 # TESTS ######################
@@ -91,10 +112,7 @@ def test_example_2_counter():
     lines = actual_stdout.splitlines()
     # test source
     for line_idx in range(0, len(lines), 4):
-        assert (
-            lines[line_idx]
-            == 'Source: "counting-organization.counting-facility.counting-system.counting-subsystem.counting-service"'
-        )
+        assert lines[line_idx] == 'Source: "example-system/counting-service"'
     # test operation
     assert lines[1] == 'Operation: "CountingExample.start_count"'
     assert lines[5] == 'Operation: "CountingExample.stop_count"'
@@ -157,8 +175,8 @@ def test_example_4_service_to_service():
 
 def test_example_4_service_to_service_events():
     assert run_example_test('4_service_to_service_events') == (
-        'From event "internal_service_event", received message "not_feeling_creative" from "example-organization.example-facility.example-system.example-subsystem.internal-service"\n'
-        'From event "internal_service_event", received message "not_feeling_creative" from "example-organization.example-facility.example-system.example-subsystem.internal-service"\n'
+        'From event "internal_service_event", received message "not_feeling_creative" from "example-system/internal-service"\n'
+        'From event "internal_service_event", received message "not_feeling_creative" from "example-system/internal-service"\n'
     )
 
 
@@ -168,7 +186,3 @@ def test_example_5_fastapi_example():
         'Origin from FastAPI - HTTP response\n'
         'Origin from FastAPI - INTERSECT\n'
     )
-
-def test_example_6_hello_world_rsa():
-    """Test hello world example with RSA encryption."""
-    assert run_example_test('6_hello_world_rsa') == 'Hello, hello_client!\n'

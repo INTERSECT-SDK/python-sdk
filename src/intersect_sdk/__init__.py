@@ -17,7 +17,6 @@ if TYPE_CHECKING:
         ControlProvider,
         DataStoreConfig,
         DataStoreConfigMap,
-        HierarchyConfig,
         IntersectDataHandler,
         IntersectMimeType,
         intersect_sdk_version_info,
@@ -41,7 +40,6 @@ if TYPE_CHECKING:
         INTERSECT_SERVICE_RESPONSE_CALLBACK_TYPE,
     )
     from .service_definitions import (
-        IntersectEncryptionScheme,
         IntersectEventDefinition,
         intersect_message,
         intersect_status,
@@ -64,7 +62,6 @@ __all__ = (
     'ControlProvider',
     'DataStoreConfig',
     'DataStoreConfigMap',
-    'HierarchyConfig',
     'IntersectBaseCapabilityImplementation',
     'IntersectCapabilityError',
     'IntersectClient',
@@ -72,7 +69,6 @@ __all__ = (
     'IntersectClientConfig',
     'IntersectDataHandler',
     'IntersectDirectMessageParams',
-    'IntersectEncryptionScheme',
     'IntersectEventDefinition',
     'IntersectEventMessageParams',
     'IntersectMimeType',
@@ -98,7 +94,6 @@ __lazy_imports = {
     'ControlProvider': ('intersect_sdk_common', '.'),
     'DataStoreConfig': ('intersect_sdk_common', '.'),
     'DataStoreConfigMap': ('intersect_sdk_common', '.'),
-    'HierarchyConfig': ('intersect_sdk_common', '.'),
     # COMMON: version
     'intersect_sdk_version_info': ('intersect_sdk_common', '.'),
     'intersect_sdk_version_string': ('intersect_sdk_common', '.'),
@@ -135,7 +130,6 @@ __lazy_imports = {
         __spec__.parent,
         '.shared_callback_definitions',
     ),
-    'IntersectEncryptionScheme': (__spec__.parent, '.service_definitions'),
     'IntersectEventDefinition': (__spec__.parent, '.service_definitions'),
     'IntersectEventMessageParams': (
         __spec__.parent,

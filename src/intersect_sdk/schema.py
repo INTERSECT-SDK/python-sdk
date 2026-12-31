@@ -28,22 +28,16 @@ The SDK needs to be able to dynamically look up functions, validate the request 
 
 from __future__ import annotations
 
-from typing import (
-    TYPE_CHECKING,
-    Any,
-)
+from typing import Any
 
 from ._internal.schema import get_schema_and_functions_from_capability_implementations
 from .capability.base import IntersectBaseCapabilityImplementation
 from .capability.universal_capability.universal_capability import IntersectSdkCoreCapability
 
-if TYPE_CHECKING:
-    from intersect_sdk_common import HierarchyConfig
-
 
 def get_schema_from_capability_implementations(
     capability_types: list[type[IntersectBaseCapabilityImplementation]],
-    hierarchy: HierarchyConfig,
+    address: str,
 ) -> dict[str, Any]:
     """The goal of this function is to be able to generate a complete schema somewhat resembling the AsyncAPI spec 2.6.0 from a BaseModel class.
 
@@ -57,7 +51,7 @@ def get_schema_from_capability_implementations(
 
     Params:
       - capability_types - list of classes (not objects) of capabilities. We do not require capabilities to be instantiated here, in case the instantiation of a capability has external dependencies.
-      - hierarchy - the hierarchy configuration. This is currently only reflected in the title of the global schema.
+      - address - where messages to this Service are sent to: `<SYSTEM NAME>/<SERVICE NAME>`. This is currently only reflected in the title of the global schema.
     """
     if not all(issubclass(cap, IntersectBaseCapabilityImplementation) for cap in capability_types):
         msg = 'get_schema_from_capability_implementations - not all provided values are valid capabilities (class must extend IntersectBaseCapabilityImplementation)'
@@ -65,7 +59,7 @@ def get_schema_from_capability_implementations(
 
     schema, _, _, _ = get_schema_and_functions_from_capability_implementations(
         [IntersectSdkCoreCapability, *capability_types],
-        hierarchy,
+        address,
         set(),  # assume all data handlers are configured if user is just checking their schema  - TODO may want to start asserting this in the schema
     )
     return schema

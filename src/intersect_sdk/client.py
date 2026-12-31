@@ -10,28 +10,12 @@ Users do not need to interact with the client other than through its constructor
 Most useful definitions and typings will be found in the client_callback_definitions module.
 """
 
-from __future__ import annotations
-
-from cryptography.hazmat.primitives.asymmetric import rsa
-from cryptography.hazmat.primitives import serialization
-
 import time
 from uuid import uuid4
-
-from pydantic import ValidationError
-from typing_extensions import Self, final
-
-from ._internal.encryption.models.public_key import IntersectEncryptionPublicKey
-from ._internal.encryption import (
-    intersect_payload_decrypt,
-    intersect_payload_encrypt,
-)
-from ._internal.generic_serializer import GENERIC_MESSAGE_SERIALIZER
 
 from intersect_sdk_common import (
     ControlPlaneManager,
     DataPlaneManager,
-    HierarchyConfig,
     IntersectError,
     resolve_user_version,
 )
@@ -50,6 +34,7 @@ from intersect_sdk._internal.generic_serializer import (
 )
 
 from ._internal.logger import logger
+from ._internal.registry_service import RegistryServiceError, get_client_config
 from ._internal.utils import die, send_os_signal
 from .client_callback_definitions import (
     INTERSECT_CLIENT_EVENT_CALLBACK_TYPE,
@@ -69,7 +54,6 @@ class IntersectClient:
     - startup()
     - shutdown()
     - is_connected()
-    - considered_unrecoverable()
 
     No other functions or parameters are guaranteed to remain stable.
 
@@ -122,27 +106,35 @@ class IntersectClient:
         self._sent_initial_messages = False
         self._terminate_after_initial_messages = config.terminate_after_initial_messages
 
-        # use a fake hierarchy so that backing service logic utilizes the same API
-        self._hierarchy = HierarchyConfig(
-            service=f'tmp-{uuid4()!s}',
-            system=config.system,
-            facility=config.facility,
-            organization=config.organization,
-        )
+        try:
+            intersect_config = get_client_config(config.registry_service_url, config.api_key)
+        except RegistryServiceError as e:
+            die(str(e))
+        system_name = intersect_config.broker.system_name
+        self._system_name = system_name
+        # this is a temporary name which the registry service generated for us
+        self._client_name = intersect_config.service_name
+        self._address = f'{system_name}/{self._client_name}'
 
-        self._data_plane_manager = DataPlaneManager(self._hierarchy, config.data_stores)
+        self._data_plane_manager = DataPlaneManager(
+            system_name, self._client_name, intersect_config.data_stores
+        )
         self._control_plane_manager = ControlPlaneManager(
-            control_configs=config.brokers,
+            control_configs=[intersect_config.broker],
+            # if the credentials get rotated, keep our name, since Services may be about to respond to it
+            get_refreshed_config=lambda _system_name: (
+                get_client_config(config.registry_service_url, config.api_key).broker
+            ),
         )
         if not config.terminate_after_initial_messages:
             # we only SUBSCRIBE to this channel, and we only need to register it if we have a user callback in the first place
             if user_callback:
                 # Do not persist, as we use the temporary client information to build this.
                 self._control_plane_manager.add_subscription_channel(
-                    f'{self._hierarchy.hierarchy_string("/")}/response',
+                    f'{self._address}/response',
                     {self._handle_userspace_message},
                     persist=False,
-                    queue_name=self._hierarchy.service,
+                    queue_name=self._client_name,
                 )
             if event_callback:
                 # Do not persist, as event messages are meant to be short-lived.
@@ -151,33 +143,15 @@ class IntersectClient:
                     service
                 ) in config.initial_message_event_config.services_to_start_listening_for_events:
                     self._control_plane_manager.add_subscription_channel(
-                        f'{service.hierarchy.replace(".", "/")}/events/{service.capability_name}/{service.event_name}',
+                        f'{service.hierarchy}/events/{service.capability_name}/{service.event_name}',
                         {self._handle_event_message},
                         persist=False,
-                        queue_name=self._hierarchy.service,
+                        queue_name=self._client_name,
                     )
         self._user_callback = user_callback
         self._event_callback = event_callback
 
         self._campaign_id = uuid4()
-
-        # Generate a key pair for encryption
-        self._private_key: rsa.RSAPrivateKey = rsa.generate_private_key(
-            public_exponent=65537, key_size=2048
-        )
-        self._public_key = self._private_key.public_key()
-
-        # Get the PEM encoded public key
-        self._public_key_pem = self._public_key.public_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PublicFormat.SubjectPublicKeyInfo,
-        ).decode()
-
-        self._private_key.private_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PrivateFormat.TraditionalOpenSSL,
-            encryption_algorithm=serialization.NoEncryption(),
-        )
 
     @final
     def startup(self) -> Self:
@@ -255,69 +229,6 @@ class IntersectClient:
         """
         return self._control_plane_manager.considered_unrecoverable()
 
-    def _fetch_service_public_key(self, destination: str) -> str | None:
-        """Fetch the public key from a destination service via intersect_sdk.get_public_key.
-        
-        Args:
-            destination: The hierarchy string of the destination service
-            
-        Returns:
-            The PEM-encoded public key from the service, or None if fetching failed
-        """
-        # Create a temporary request ID for tracking the public key request
-        public_key_request_id = uuid4()
-        
-        # Build and send the public key request
-        headers = create_userspace_message_headers(
-            source=self._hierarchy.hierarchy_string('.'),
-            destination=destination,
-            operation_id='intersect_sdk.get_public_key',
-            campaign_id=uuid4(),
-            request_id=public_key_request_id,
-            encryption_scheme='NONE',
-        )
-        
-        # Send the request to get the public key
-        request_channel = f'{destination.replace(".", "/")}/request'
-        self._control_plane_manager.publish_message(
-            request_channel, b'null', 'application/json', headers, persist=False
-        )
-        
-        # Poll for the response with timeout
-        start_time = time.time()
-        timeout = 30.0
-        poll_interval = 0.1
-        response_data = None
-        
-        while time.time() - start_time < timeout:
-            # Check if we have received a response for this request
-            # We'll store responses temporarily in a dict keyed by request_id
-            if hasattr(self, '_public_key_responses') and str(public_key_request_id) in self._public_key_responses:
-                response_data = self._public_key_responses.pop(str(public_key_request_id))
-                break
-            time.sleep(poll_interval)
-        
-        if response_data is None:
-            logger.error(f'Failed to retrieve public key from {destination} within timeout')
-            return None
-        
-        # Extract the public key from the response
-        try:
-            if isinstance(response_data, dict):
-                public_key = response_data.get('public_key')
-            else:
-                # If it's already parsed as IntersectEncryptionPublicKey
-                public_key = response_data.public_key if hasattr(response_data, 'public_key') else None
-            
-            if public_key is None:
-                logger.error(f'No public_key field in response from {destination}')
-                return None
-                
-            return public_key
-        except (KeyError, AttributeError) as e:
-            logger.error(f'Failed to extract public key from response: {e}')
-            return None
-
     def _handle_userspace_message(
         self, payload: bytes, content_type: str, raw_headers: dict[str, str]
     ) -> None:
@@ -342,7 +253,7 @@ class IntersectClient:
 
         # ONE: HANDLE CORE COMPAT ISSUES
         # is this first branch necessary? May not be in the future
-        if self._hierarchy.hierarchy_string('.') != headers.destination or not resolve_user_version(
+        if self._address != headers.destination or not resolve_user_version(
             headers.sdk_version, headers.source, headers.data_handler
         ):
             # NOTE
@@ -353,37 +264,15 @@ class IntersectClient:
             send_os_signal()
             return
 
+        if headers.message_state not in ('COMPLETE', 'ERROR'):
+            logger.debug('Request %s is still in progress', headers.request_id)
+            return
+
         # TWO: GET DATA FROM APPROPRIATE DATA STORE AND DESERIALIZE IT
         try:
             request_params = self._data_plane_manager.incoming_message_data_handler(
                 payload, headers.data_handler
             )
-            
-            # Check if this is a response to a public key request (before processing as user message)
-            if headers.operation_id == 'intersect_sdk.get_public_key':
-                if not hasattr(self, '_public_key_responses'):
-                    self._public_key_responses = {}
-                self._public_key_responses[str(headers.message_id)] = request_params
-                return
-            
-            if not headers.has_error:
-                match headers.encryption_scheme:
-                    case 'RSA':
-                        from pydantic import BaseModel
-                        
-                        # Create a simple wrapper model for bytes deserialization
-                        class _BytesWrapper(BaseModel):
-                            data: str = ""
-                        
-                        decrypted = intersect_payload_decrypt(
-                            rsa_private_key=self._private_key,
-                            encrypted_payload=request_params,
-                            model=_BytesWrapper,
-                        )
-                        # Extract the decrypted data and return as bytes
-                        request_params = decrypted.model.data.encode()
-                    case _:
-                        pass
             if content_type == 'application/json':
                 request_params = GENERIC_MESSAGE_SERIALIZER.validate_json(request_params)
         except ValidationError as e:
@@ -408,7 +297,7 @@ class IntersectClient:
             user_function_return = self._user_callback(
                 headers.source,
                 headers.operation_id,
-                headers.has_error,
+                headers.message_state == 'ERROR',
                 request_params,
             )  # type: ignore[misc]
             # mypy note: when we are in this function, we know that the callback has been defined
@@ -511,14 +400,14 @@ class IntersectClient:
         if self._event_callback:
             for add_event in validated_result.services_to_start_listening_for_events:
                 self._control_plane_manager.add_subscription_channel(
-                    f'{add_event.hierarchy.replace(".", "/")}/events/{add_event.capability_name}/{add_event.event_name}',
+                    f'{add_event.hierarchy}/events/{add_event.capability_name}/{add_event.event_name}',
                     {self._handle_event_message},
-                    queue_name=self._hierarchy.service,
+                    queue_name=self._client_name,
                     persist=False,
                 )
             for remove_event in validated_result.services_to_stop_listening_for_events:
                 self._control_plane_manager.remove_subscription_channel(
-                    f'{remove_event.hierarchy.replace(".", "/")}/events/{remove_event.capability_name}/{remove_event.event_name}'
+                    f'{remove_event.hierarchy}/events/{remove_event.capability_name}/{remove_event.event_name}'
                 )
 
         # sending userspace messages without the callback is okay, we just won't get the response
@@ -538,27 +427,7 @@ class IntersectClient:
                 return
             serialized_msg = params.payload
 
-        # TWO: encrypt message
-        match params.encryption_scheme:
-            case 'RSA':
-                # Fetch the destination service's public key
-                public_key_pem = self._fetch_service_public_key(params.destination)
-                if public_key_pem is None:
-                    logger.error(f'Failed to fetch public key from {params.destination}')
-                    return
-                
-                # Convert bytes to string if needed (since intersect_payload_encrypt expects a string)
-                unencrypted_string = serialized_msg if isinstance(serialized_msg, str) else serialized_msg.decode()
-                serialized_msg = intersect_payload_encrypt(
-                    key_payload=IntersectEncryptionPublicKey(
-                        public_key=public_key_pem
-                    ),
-                    unencrypted_model=unencrypted_string,
-                )
-            case _:
-                pass
-
-        # THREE: SEND DATA TO APPROPRIATE DATA STORE
+        # TWO: SEND DATA TO APPROPRIATE DATA STORE
         try:
             payload = self._data_plane_manager.outgoing_message_data_handler(
                 serialized_msg, params.content_type, params.data_handler
@@ -570,21 +439,25 @@ class IntersectClient:
             send_os_signal()
             return
 
-        # FOUR: SEND MESSAGE
+        # THREE: SEND MESSAGE
         headers = create_userspace_message_headers(
-            source=self._hierarchy.hierarchy_string('.'),
+            source=self._address,
             destination=params.destination,
             data_handler=params.data_handler,
             operation_id=params.operation,
             campaign_id=self._campaign_id,
             request_id=uuid4(),
-            encryption_scheme=params.encryption_scheme,
         )
         logger.debug(f'Send userspace message:\n{headers}')
-        channel = f'{params.destination.replace(".", "/")}/request'
+        channel = f'{params.destination}/request'
         # WARNING: If both the Service and the Client drop, the Service will execute the command
         # but cannot communicate the response to the Client.
         # in experiment controllers or production, you'll want to set persist to True
-        self._control_plane_manager.publish_message(
-            channel, payload, params.content_type, headers, persist=False
+        self._control_plane_manager.publish_message_single(
+            channel,
+            payload,
+            params.content_type,
+            headers,
+            persist=False,
+            system_name=self._system_name,
         )

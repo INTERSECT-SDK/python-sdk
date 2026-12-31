@@ -53,28 +53,22 @@ class SampleOrchestrator:
 
 if __name__ == '__main__':
     from_config_file = {
-        'brokers': [
-            {
-                'username': 'intersect_username',
-                'password': 'intersect_password',
-                'port': 1883,
-                'protocol': 'mqtt5.0',
-            },
-        ],
+        'registry_service_url': 'http://localhost:8001',
+        'api_key': 'example-client-key',
     }
 
     # The counter will start after the initial message.
     # If the service is already active and counting, this may do nothing.
     initial_messages = [
         IntersectDirectMessageParams(
-            destination='example-organization.example-facility.example-system.example-subsystem.service-one',
+            destination='example-system/service-one',
             operation='ServiceOne.pass_text_to_service_2',
             payload='Kicking off the example!',
         )
     ]
     events = [
         IntersectEventMessageParams(
-            hierarchy='example-organization.example-facility.example-system.example-subsystem.service-one',
+            hierarchy='example-system/service-one',
             capability_name='ServiceOne',
             event_name='response_event',
         )

@@ -38,31 +38,31 @@ After several seconds, the output from ``counting_client`` will look something l
 
 .. code-block:: text
 
-   Source: counting-organization.counting-facility.counting-system.counting-subsystem.counting-service
+   Source: example-system/counting-service
    Operation: start_count
    Payload: {'state': {'count': 1, 'counting': True}, 'success': True}
 
-   Source: counting-organization.counting-facility.counting-system.counting-subsystem.counting-service
+   Source: example-system/counting-service
    Operation: stop_count
    Payload: {'state': {'count': 6, 'counting': False}, 'success': True}
 
-   Source: counting-organization.counting-facility.counting-system.counting-subsystem.counting-service
+   Source: example-system/counting-service
    Operation: start_count
    Payload: {'state': {'count': 7, 'counting': True}, 'success': True}
 
-   Source: counting-organization.counting-facility.counting-system.counting-subsystem.counting-service
+   Source: example-system/counting-service
    Operation: reset_count
    Payload: {'count': 10, 'counting': True}
 
-   Source: counting-organization.counting-facility.counting-system.counting-subsystem.counting-service
+   Source: example-system/counting-service
    Operation: reset_count
    Payload: {'count': 6, 'counting': True}
 
-   Source: counting-organization.counting-facility.counting-system.counting-subsystem.counting-service
+   Source: example-system/counting-service
    Operation: start_count
    Payload: {'state': {'count': 1, 'counting': True}, 'success': True}
 
-   Source: counting-organization.counting-facility.counting-system.counting-subsystem.counting-service
+   Source: example-system/counting-service
    Operation: stop_count
    Payload: {'state': {'count': 4, 'counting': False}, 'success': True}
 
@@ -97,31 +97,31 @@ After several seconds, the output from ``counting_client`` will look something l
 
 .. code-block:: text
 
-   Source: counting-organization.counting-facility.counting-system.counting-subsystem.counting-service
+   Source: example-system/counting-service
    Operation: start_count
    Payload: {'state': {'count': 1, 'counting': True}, 'success': True}
 
-   Source: counting-organization.counting-facility.counting-system.counting-subsystem.counting-service
+   Source: example-system/counting-service
    Operation: stop_count
    Payload: {'state': {'count': 6, 'counting': False}, 'success': True}
 
-   Source: counting-organization.counting-facility.counting-system.counting-subsystem.counting-service
+   Source: example-system/counting-service
    Operation: start_count
    Payload: {'state': {'count': 7, 'counting': True}, 'success': True}
 
-   Source: counting-organization.counting-facility.counting-system.counting-subsystem.counting-service
+   Source: example-system/counting-service
    Operation: reset_count
    Payload: {'count': 10, 'counting': True}
 
-   Source: counting-organization.counting-facility.counting-system.counting-subsystem.counting-service
+   Source: example-system/counting-service
    Operation: reset_count
    Payload: {'count': 6, 'counting': True}
 
-   Source: counting-organization.counting-facility.counting-system.counting-subsystem.counting-service
+   Source: example-system/counting-service
    Operation: start_count
    Payload: {'state': {'count': 1, 'counting': True}, 'success': True}
 
-   Source: counting-organization.counting-facility.counting-system.counting-subsystem.counting-service
+   Source: example-system/counting-service
    Operation: stop_count
    Payload: {'state': {'count': 4, 'counting': False}, 'success': True}
 

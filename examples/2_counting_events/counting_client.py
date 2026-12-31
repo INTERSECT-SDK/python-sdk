@@ -58,20 +58,14 @@ class SampleOrchestrator:
 
 if __name__ == '__main__':
     from_config_file = {
-        'brokers': [
-            {
-                'username': 'intersect_username',
-                'password': 'intersect_password',
-                'port': 1883,
-                'protocol': 'mqtt5.0',
-            },
-        ],
+        'registry_service_url': 'http://localhost:8001',
+        'api_key': 'example-client-key',
     }
 
     # start listening to events from the counting service
     events = [
         IntersectEventMessageParams(
-            hierarchy='counting-organization.counting-facility.counting-system.counting-subsystem.counting-service',
+            hierarchy='example-system/counting-service',
             capability_name='CountingExample',
             event_name='increment_counter',
         )

@@ -16,8 +16,6 @@ Most useful definitions and typings will be found in the service_definitions mod
 
 import time
 from collections import defaultdict
-from cryptography.hazmat.primitives.asymmetric import rsa
-from cryptography.hazmat.primitives import serialization
 from threading import Lock
 from types import MappingProxyType
 from typing import Any, Literal
@@ -26,20 +24,12 @@ from uuid import UUID, uuid1, uuid3, uuid4
 from intersect_sdk_common import (
     ControlPlaneManager,
     DataPlaneManager,
-    HierarchyConfig,
     IntersectApplicationError,
     IntersectDataHandler,
     IntersectError,
     intersect_sdk_version_string,
     resolve_user_version,
 )
-
-from ._internal.encryption import intersect_payload_decrypt, intersect_payload_encrypt
-from ._internal.encryption.models import IntersectEncryptionPublicKey
-from ._internal.generic_serializer import GENERIC_MESSAGE_SERIALIZER
-from ._internal.interfaces import IntersectEventObserver
-from ._internal.logger import logger
-
 from intersect_sdk_common.control_plane.messages.event import (
     create_event_message_headers,
     validate_event_message_headers,
@@ -61,6 +51,7 @@ from ._internal.function_metadata import FunctionMetadata
 from ._internal.generic_serializer import GENERIC_MESSAGE_SERIALIZER
 from ._internal.interfaces import IntersectEventObserver
 from ._internal.logger import logger
+from ._internal.registry_service import RegistryServiceError, get_service_config
 from ._internal.schema import (
     get_schema_and_functions_from_capability_implementations,
 )
@@ -210,15 +201,30 @@ class IntersectService(IntersectEventObserver):
         # this is called here in case a user created the object using "IntersectServiceConfig.model_construct()" to skip validation
         config = IntersectServiceConfig.model_validate(config)
 
+        capability_types = [c.__class__ for c in self.capabilities]
+        # before contacting any other system, make sure that the schema is valid
+        get_schema_and_functions_from_capability_implementations(
+            capability_types, address=config.service_name, excluded_data_handlers=set()
+        )
+
+        try:
+            intersect_config = get_service_config(
+                config.registry_service_url, config.api_key, config.service_name
+            )
+        except RegistryServiceError as e:
+            die(str(e))
+        system_name = intersect_config.broker.system_name
+        self._address = f'{system_name}/{config.service_name}'
+
         (
             schema,
             function_map,
             event_map,
             status_list,
         ) = get_schema_and_functions_from_capability_implementations(
-            [c.__class__ for c in self.capabilities],
-            service_name=config.hierarchy,
-            excluded_data_handlers=config.data_stores.get_missing_data_store_types(),
+            capability_types,
+            address=self._address,
+            excluded_data_handlers=intersect_config.data_stores.get_missing_data_store_types(),
         )
         self._schema = schema
         """
@@ -257,8 +263,9 @@ class IntersectService(IntersectEventObserver):
         concurrency issues.
         """
 
-        self._hierarchy = config.hierarchy
-        self._uuid = uuid3(uuid1(), config.hierarchy.hierarchy_string('.'))
+        self._system_name = system_name
+        self._service_name = config.service_name
+        self._uuid = uuid3(uuid1(), self._address)
 
         # for service-to-service requests where this service is the client
         self._campaign_id = uuid4()
@@ -280,7 +287,7 @@ class IntersectService(IntersectEventObserver):
         i.e.
 
         {
-          "org.fac.sys1.subsys.service": {
+          "system/service": {
             "CAP_NAME.event_name_1": [
               # user_function_1,
               # user_function_2
@@ -305,50 +312,39 @@ class IntersectService(IntersectEventObserver):
             ]
         ] = []
 
-        self._data_plane_manager = DataPlaneManager(self._hierarchy, config.data_stores)
+        self._data_plane_manager = DataPlaneManager(
+            system_name, config.service_name, intersect_config.data_stores
+        )
         # we PUBLISH messages on this channel
-        self._lifecycle_channel_name = f'{config.hierarchy.hierarchy_string("/")}/lifecycle'
+        self._lifecycle_channel_name = f'{self._address}/lifecycle'
         # we PUBLISH event messages on channels DERIVED from this
-        # `${HIERACRCHY_STRING}/events/${CAPABILITY_NAME}/${EVENT_NAME}`
-        self._events_channel_name = f'{config.hierarchy.hierarchy_string("/")}/events'
+        # `${SYSTEM_NAME}/${SERVICE_NAME}/events/${CAPABILITY_NAME}/${EVENT_NAME}`
+        self._events_channel_name = f'{self._address}/events'
         # we SUBSCRIBE to messages on this channel to receive requests
-        self._service_channel_name = f'{config.hierarchy.hierarchy_string("/")}/request'
+        self._service_channel_name = f'{self._address}/request'
         # we SUBSCRIBE to messages on this channel to receive responses
-        self._client_channel_name = f'{config.hierarchy.hierarchy_string("/")}/response'
+        self._client_channel_name = f'{self._address}/response'
 
         self._control_plane_manager = ControlPlaneManager(
-            control_configs=config.brokers,
+            control_configs=[intersect_config.broker],
+            get_refreshed_config=lambda _system_name: (
+                get_service_config(
+                    config.registry_service_url, config.api_key, config.service_name
+                ).broker
+            ),
         )
         # our userspace queue should be able to survive shutdown
         self._control_plane_manager.add_subscription_channel(
             self._service_channel_name,
             {self._handle_service_message},
             persist=True,
-            queue_name=get_service_queue_name(self._service_channel_name),
+            queue_name=get_service_queue_name(config.service_name, 'request'),
         )
         self._control_plane_manager.add_subscription_channel(
             self._client_channel_name,
             {self._handle_client_message},
             persist=True,
-            queue_name=get_service_queue_name(self._client_channel_name),
-        )
-
-        # Generate a key pair for encryption
-        self._private_key: rsa.RSAPrivateKey = rsa.generate_private_key(
-            public_exponent=65537, key_size=2048
-        )
-        self._public_key = self._private_key.public_key()
-
-        # Get the PEM encoded public key
-        self._public_key_pem = self._public_key.public_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PublicFormat.SubjectPublicKeyInfo,
-        ).decode()
-
-        self._private_key.private_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PrivateFormat.TraditionalOpenSSL,
-            encryption_algorithm=serialization.NoEncryption(),
+            queue_name=get_service_queue_name(config.service_name, 'response'),
         )
 
     def _get_capability(self, target: str) -> IntersectBaseCapabilityImplementation | None:
@@ -594,7 +590,7 @@ class IntersectService(IntersectEventObserver):
     @validate_call(config=ConfigDict(revalidate_instances='always'))
     def register_event(
         self,
-        service: HierarchyConfig,
+        service: str,
         capability_name: str,
         event_name: str,
         response_handler: INTERSECT_CLIENT_EVENT_CALLBACK_TYPE,
@@ -602,22 +598,19 @@ class IntersectService(IntersectEventObserver):
         """Begin subscribing to events from a different Service.
 
         Params:
-          - service: HierarchyConfig of the service we want to talk to
+          - service: address of the service we want to talk to: `<SYSTEM NAME>/<SERVICE NAME>`
           - capability_name: name of capability which will fire off the event
           - event_name: name of event to subscribe to
           - response_handler: callback for how to handle the reception of an event
         """
-        hierarchy = service.hierarchy_string('.')
-        self._svc2svc_events[hierarchy][f'{capability_name}.{event_name}'].add(response_handler)
+        self._svc2svc_events[service][f'{capability_name}.{event_name}'].add(response_handler)
 
-        event_channel_name = (
-            f'{service.hierarchy_string("/")}/events/{capability_name}/{event_name}'
-        )
+        event_channel_name = f'{service}/events/{capability_name}/{event_name}'
         self._control_plane_manager.add_subscription_channel(
             event_channel_name,
             {self._svc2svc_event_callback},
             persist=True,
-            queue_name=get_service_queue_name(event_channel_name),
+            queue_name=get_service_queue_name(self._service_name, 'events'),
         )
 
     def _svc2svc_event_callback(
@@ -780,18 +773,19 @@ class IntersectService(IntersectEventObserver):
                 response_payload, response_content_type, response_headers = response
                 logger.debug(
                     'Send %s message:\n%s',
-                    'error' if response_headers['has_error'] else 'userspace',
+                    'error' if response_headers['message_state'] == 'ERROR' else 'userspace',
                     response_headers,
                 )
-                response_channel = f'{headers.source.replace(".", "/")}/response'
+                response_channel = f'{headers.source}/response'
                 # Persistent userspace messages may be useful for orchestration.
                 # Persistence will not hurt anything.
-                self._control_plane_manager.publish_message(
+                self._control_plane_manager.publish_message_single(
                     response_channel,
                     response_payload,
                     response_content_type,
                     response_headers,
                     persist=True,
+                    system_name=self._system_name,
                 )
         except ValidationError as e:
             logger.warning(
@@ -817,7 +811,7 @@ class IntersectService(IntersectEventObserver):
         """
         # ONE: HANDLE CORE COMPAT ISSUES
         # is this first branch necessary? May not be in the future
-        if self._hierarchy.hierarchy_string('.') != headers.destination:
+        if self._address != headers.destination:
             return None
         if not resolve_user_version(headers.sdk_version, headers.source, headers.data_handler):
             return (
@@ -881,34 +875,15 @@ class IntersectService(IntersectEventObserver):
                 self._make_error_message_headers(headers),
             )
 
-        # FOUR: DECRYPT DATA
-        if not headers.has_error:
-            if headers.encryption_scheme not in operation_meta.encryption_schemes:
-                return (
-                    f'Invalid encryption scheme {headers.encryption_scheme}, supported encryption schemes are: {operation_meta.encryption_schemes}'.encode(),
-                    'text/plain',
-                    self._make_error_message_headers(headers),
-                )
-            match headers.encryption_scheme:
-                case 'RSA':
-                    request_params = intersect_payload_decrypt(
-                        rsa_private_key=self._private_key,
-                        encrypted_payload=request_params,
-                        model=bytes,
-                    )
-                    pass
-                case _:
-                    pass
-
         try:
-            # FIVE: CALL USER FUNCTION AND GET MESSAGE
+            # FOUR: CALL USER FUNCTION AND GET MESSAGE
             response = self._call_user_function(
                 target_capability,
                 operation_method,
                 operation_meta,
                 request_params,
             )
-            # SIX: SEND DATA TO APPROPRIATE DATA STORE
+            # FIVE: SEND DATA TO APPROPRIATE DATA STORE
             response_data_handler = operation_meta.response_data_transfer_handler
             response_content_type = operation_meta.response_content_type
             response_payload = self._data_plane_manager.outgoing_message_data_handler(
@@ -942,7 +917,7 @@ class IntersectService(IntersectEventObserver):
                 self._make_error_message_headers(headers),
             )
 
-        # SEVEN: SEND MESSAGE
+        # SIX: SEND MESSAGE
         response_headers = create_userspace_message_headers(
             source=headers.destination,
             destination=headers.source,
@@ -950,7 +925,6 @@ class IntersectService(IntersectEventObserver):
             operation_id=headers.operation_id,
             request_id=headers.request_id,
             campaign_id=headers.campaign_id,
-            encryption_scheme=headers.encryption_scheme,
         )
         return (response_payload, response_content_type, response_headers)
 
@@ -970,55 +944,48 @@ class IntersectService(IntersectEventObserver):
             )
             return
 
+        if headers.message_state not in ('COMPLETE', 'ERROR'):
+            logger.debug('Request %s is still in progress', headers.request_id)
+            return
+
         extreq = self._get_external_request(headers.request_id)
         if extreq is not None:
             error_msg: str | None = None
-            if (
-                not headers.has_error
-                and headers.encryption_scheme != extreq.request.encryption_scheme
-            ):
-                error_msg = f'Invalid encryption scheme {headers.encryption_scheme}, expected {extreq.request.encryption_scheme}'
-                self._data_plane_manager.remove_remote_data(payload, headers.data_handler)
-            elif (
-                extreq.request.destination != headers.source
-                or extreq.request.operation != headers.operation_id
-            ):
-                error_msg = f'Possible spoof message, discarding. Target destination: {extreq.request.destination} -- actual source: {headers.source} -- target operation: {extreq.request.operation} -- actual operation: {headers.operation_id}'
-                self._data_plane_manager.remove_remote_data(payload, headers.data_handler)
+            try:
+                msg_payload = self._data_plane_manager.incoming_message_data_handler(
+                    payload, headers.data_handler
+                )
+                if content_type == 'application/json':
+                    msg_payload = GENERIC_MESSAGE_SERIALIZER.validate_json(msg_payload)
+            except ValidationError as e:
+                error_msg = f'Service sent back invalid response:\n{e}'
                 logger.warning(error_msg)
-            else:
-                try:
-                    msg_payload = self._data_plane_manager.incoming_message_data_handler(
-                        payload, headers.data_handler
-                    )
-                    if not headers.has_error:
-                        # error messages should never be encrypted
-                        match headers.encryption_scheme:
-                            case 'RSA':
-                                msg_payload = intersect_payload_decrypt(
-                                    rsa_private_key=self._private_key,
-                                    encrypted_payload=msg_payload,
-                                    model=bytes,
-                                )
-                                pass
-                            case _:
-                                pass
-                    if content_type == 'application/json':
-                        msg_payload = GENERIC_MESSAGE_SERIALIZER.validate_json(msg_payload)
-                except ValidationError as e:
-                    error_msg = f'Service sent back invalid response:\n{e}'
-                    logger.warning(error_msg)
-                except IntersectError:
-                    error_msg = 'INTERNAL ERROR: failed to get message payload from data handler'
-                    logger.error(error_msg)
+            except IntersectError:
+                error_msg = 'INTERNAL ERROR: failed to get message payload from data handler'
+                logger.error(error_msg)
 
             if error_msg:
                 # we did not get a valid INTERSECT message back, so just mark it for cleanup
                 extreq.request_state = 'finalized'
+            elif (
+                extreq.request.destination != headers.source
+                or extreq.request.operation != headers.operation_id
+            ):
+                logger.warning(
+                    'Possible spoof message, discarding. Target destination',
+                    extreq.request.destination,
+                    'Actual source',
+                    headers.source,
+                    'Target operation',
+                    extreq.request.operation,
+                    'Actual operation',
+                    headers.operation_id,
+                )
+                extreq.request_state = 'finalized'
             else:
                 # success
                 extreq.response_payload = msg_payload
-                extreq.has_error = headers.has_error
+                extreq.has_error = headers.message_state == 'ERROR'
                 extreq.request_state = 'received'
         else:
             error_msg = f'No external request found for message:\n{headers}'
@@ -1031,68 +998,12 @@ class IntersectService(IntersectEventObserver):
         if params.content_type == 'application/json':
             request = GENERIC_MESSAGE_SERIALIZER.dump_json(params.payload, warnings=False)
         else:
-            if not isinstance(params.payload, bytes):
+            if not isinstance(params.content_type, bytes):
                 logger.error(
                     'service-to-service message must be bytes if content-type is not application/json'
                 )
                 return False
             request = params.payload
-
-        match params.encryption_scheme:
-            case 'RSA':
-                # Get the public key from the destination service
-                # The destination service has the public key through its universal capability
-                public_key_request = IntersectDirectMessageParams(
-                    destination=params.destination,
-                    operation='intersect_sdk.get_public_key',
-                    payload=None,
-                )
-                
-                # Create the external request to fetch the public key
-                public_key_request_id = self.create_external_request(
-                    public_key_request,
-                    response_handler=None,
-                    timeout=30.0,  # shorter timeout for key fetching
-                )
-                
-                # Poll for the response with timeout
-                start_time = time.time()
-                timeout = 30.0
-                poll_interval = 0.1
-                
-                public_key_payload = None
-                while time.time() - start_time < timeout:
-                    extreq = self._get_external_request(public_key_request_id)
-                    if extreq and extreq.request_state == 'received':
-                        public_key_payload = extreq.response_payload
-                        extreq.request_state = 'finalized'
-                        break
-                    time.sleep(poll_interval)
-                
-                if public_key_payload is None:
-                    logger.error(
-                        f'Failed to retrieve public key from {params.destination} within timeout'
-                    )
-                    return False
-                
-                # public_key_payload should be an IntersectEncryptionPublicKey instance (as a dict)
-                # Parse it if it's a dict, otherwise use it as-is
-                if isinstance(public_key_payload, dict):
-                    key_payload = IntersectEncryptionPublicKey(**public_key_payload)
-                else:
-                    key_payload = public_key_payload
-                
-                # Now encrypt the request using the retrieved public key
-                # Convert bytes back to string if needed (since intersect_payload_encrypt expects a string)
-                unencrypted_string = request if isinstance(request, str) else request.decode()
-                request = intersect_payload_encrypt(
-                    key_payload=IntersectEncryptionPublicKey(
-                        public_key=key_payload.public_key,
-                    ),
-                    unencrypted_model=unencrypted_string,
-                )
-            case _:
-                pass
 
         # TWO: SEND DATA TO APPROPRIATE DATA STORE
         try:
@@ -1104,24 +1015,23 @@ class IntersectService(IntersectEventObserver):
 
         # THREE: SEND MESSAGE
         headers = create_userspace_message_headers(
-            source=self._hierarchy.hierarchy_string('.'),
+            source=self._address,
             destination=params.destination,
             data_handler=params.data_handler,
             operation_id=params.operation,
             request_id=request_id,
             campaign_id=self._campaign_id,
-            encryption_scheme=params.encryption_scheme,
         )
         logger.debug(f'Sending client message:\n{headers}')
-        request_channel = f'{params.destination.replace(".", "/")}/request'
-        self._control_plane_manager.publish_message(
+        request_channel = f'{params.destination}/request'
+        return self._control_plane_manager.publish_message_single(
             request_channel,
             request_payload,
             params.content_type,
             headers,
             persist=True,
+            system_name=self._system_name,
         )
-        return True
 
     def _call_user_function(
         self,
@@ -1286,13 +1196,13 @@ class IntersectService(IntersectEventObserver):
             return
 
         headers = create_event_message_headers(
-            source=self._hierarchy.hierarchy_string('.'),
+            source=self._address,
             capability_name=capability_name,
             data_handler=event_meta.data_transfer_handler,
             event_name=event_name,
         )
         full_events_channel_name = f'{self._events_channel_name}/{capability_name}/{event_name}'
-        self._control_plane_manager.publish_message(
+        self._control_plane_manager.publish_message_bulk(
             full_events_channel_name,
             response_payload,
             event_meta.content_type,
@@ -1317,20 +1227,19 @@ class IntersectService(IntersectEventObserver):
             operation_id=original_headers.operation_id,
             campaign_id=original_headers.campaign_id,
             request_id=original_headers.request_id,
-            encryption_scheme='NONE',
-            has_error=True,
+            message_state='ERROR',
         )
 
     def _send_lifecycle_message(self, lifecycle_type: LifecycleType, payload: bytes) -> None:
         """Send out a lifecycle message."""
         headers = create_lifecycle_message_headers(
-            source=self._hierarchy.hierarchy_string('.'),
+            source=self._address,
             lifecycle_type=lifecycle_type,
         )
         logger.debug('Send lifecycle message \nHEADERS: %s\n\n%s', payload, headers)
         # Lifecycle messages are meant to be short-lived, only the latest message has any usage for systems uninterested in logging,
         # and queues will be regularly polled about these. Do not persist them.
-        self._control_plane_manager.publish_message(
+        self._control_plane_manager.publish_message_bulk(
             self._lifecycle_channel_name,
             payload,
             'application/json',

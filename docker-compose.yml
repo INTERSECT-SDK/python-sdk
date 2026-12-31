@@ -1,7 +1,65 @@
 # Simple docker-compose file which sets up all needed backing services
 # Note that for the broker, the default credentials are ` intersect_username / intersect_password `
 
+x-registry-service: &registry-service
+  image: "${REGISTRY_SERVICE_IMAGE:-ghcr.io/intersect-sdk/registry-service:latest}"
+  # The registry service tells Services and Clients how to connect to the broker, so it has to be able to use the same address as they do
+  network_mode: "host"
+  depends_on:
+    broker:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD", "python", "-c", "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ[\"SERVER_PORT\"]}/api/v1/ping')"]
+    interval: 5s
+    retries: 10
+    start_period: 10s
+    timeout: 5s
+
+x-registry-service-environment: &registry-service-environment
+  # development mode: no need to register your Service, use any service name with this key. Do NOT use this on a remote server.
+  DEVELOPMENT_API_KEY: "example-service-key"
+  BROKER_CLIENT_API_KEY: "example-client-key"
+  SYSTEM_NAME: "example-system"
+  SECRET_NAME: "changemechangeme"
+  AUTH_IMPLEMENTATION: "rudimentary"
+  BROKER_APPLICATION: "rabbitmq"
+  BROKER_HOST: "127.0.0.1"
+  BROKER_MANAGEMENT_URI: "http://127.0.0.1:15672"
+  BROKER_ROOT_USERNAME: "intersect_username"
+  BROKER_ROOT_PASSWORD: "intersect_password"
+  # these need to exist, but are not used in development mode
+  BROKER_CLIENT_USERNAME: "unused"
+  BROKER_CLIENT_PASSWORD: "unused"
+  ALEMBIC_RUN_MIGRATIONS: "false"
+  POSTGRESQL_USERNAME: "unused"
+  POSTGRESQL_PASSWORD: "unused"
+  POSTGRESQL_HOST: "unused"
+  POSTGRESQL_PORT: "5432"
+  POSTGRESQL_DATABASE: "unused"
+
 services:
+  # Services and Clients which get their configuration from this registry service will use MQTT, and are able to use MINIO
+  registry-mqtt:
+    <<: *registry-service
+    environment:
+      <<: *registry-service-environment
+      SERVER_PORT: "8001"
+      BROKER_PROTOCOL: "mqtt5.0"
+      BROKER_PORT: "1883"
+      MINIO_HOST: "127.0.0.1"
+      MINIO_PORT: "9000"
+      MINIO_USERNAME: "AKIAIOSFODNN7EXAMPLE"
+      MINIO_PASSWORD: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+
+  # Services and Clients which get their configuration from this registry service will use AMQP
+  registry-amqp:
+    <<: *registry-service
+    environment:
+      <<: *registry-service-environment
+      SERVER_PORT: "8002"
+      BROKER_PROTOCOL: "amqp0.9.1"
+      BROKER_PORT: "5672"
+
   broker:
     image: "bitnamilegacy/rabbitmq:4.1"
     ports:

@@ -9,8 +9,6 @@ from intersect_sdk_common import (
 from intersect_sdk_common.constants import CAPABILITY_REGEX, SYSTEM_OF_SYSTEM_REGEX
 from pydantic import BaseModel, ConfigDict, Field
 
-from .service_definitions import IntersectEncryptionScheme
-
 INTERSECT_JSON_VALUE: TypeAlias = (
     list['INTERSECT_JSON_VALUE']
     | dict[str, 'INTERSECT_JSON_VALUE']
@@ -43,7 +41,7 @@ class IntersectDirectMessageParams(BaseModel):
 
     destination: Annotated[str, Field(pattern=SYSTEM_OF_SYSTEM_REGEX)]
     """
-    The destination string. You'll need to know the system-of-system representation of the Service.
+    The address of the Service: `<SYSTEM NAME>/<SERVICE NAME>`. The name of the system is shown on the Registry Service.
 
     Note that this should match what you would see in the schema.
     """
@@ -74,13 +72,6 @@ class IntersectDirectMessageParams(BaseModel):
     default: IntersectDataHandler.MESSAGE
     """
 
-    encryption_scheme: IntersectEncryptionScheme = 'NONE'
-    """
-    The encryption scheme used for messaging.
-
-    default: 'NONE'
-    """
-
     # pydantic config
     model_config = ConfigDict(revalidate_instances='always')
 
@@ -89,7 +80,7 @@ class IntersectEventMessageParams(BaseModel):
     """Public facing properties of events the Client/Service wants to listen to."""
 
     hierarchy: Annotated[str, Field(pattern=SYSTEM_OF_SYSTEM_REGEX)]
-    """The full hierarchy (org.facility.system.subsystem.service) that we want to listen to."""
+    """The address of the Service we want to listen to: `<SYSTEM NAME>/<SERVICE NAME>`."""
 
     capability_name: Annotated[str, Field(pattern=CAPABILITY_REGEX)]
     """Name of the capability you want to listen to events from"""

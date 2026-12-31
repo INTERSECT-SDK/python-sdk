@@ -2,6 +2,31 @@
 
 This document describes breaking changes and how to upgrade. For a complete list of changes including minor and patch releases, please refer to the [changelog](CHANGELOG.md).
 
+## 0.10.0
+
+Note that SDK 0.10.0 is completely incompatible with any version <0.10.0 , due to changes in message headers and addresses. All Services, Clients, and Core Services in one ecosystem need to be upgraded together.
+
+### Configuration comes from the Registry Service
+
+You no longer configure brokers and data stores yourself. Instead, the [Registry Service](https://github.com/INTERSECT-SDK/registry-service) provides this to the SDK. Reserve a name for your Service on the Registry Service, which will then generate an API key.
+
+| old | new |
+| --- | --- |
+| `IntersectServiceConfig(hierarchy=..., brokers=..., data_stores=...)` | `IntersectServiceConfig(registry_service_url=..., api_key=..., service_name=...)` |
+| `IntersectClientConfig(brokers=..., data_stores=..., system=..., facility=..., organization=...)` | `IntersectClientConfig(registry_service_url=..., api_key=...)` |
+
+The other options of both classes did not change. Unknown options are now an error, instead of being ignored.
+
+### Addresses
+
+`HierarchyConfig` has been removed. The address of a Service is now `<SYSTEM NAME>/<SERVICE NAME>`, instead of `<ORGANIZATION>.<FACILITY>.<SYSTEM>.<SUBSYSTEM>.<SERVICE>`. The Registry Service determines the system name. This affects:
+
+- `IntersectDirectMessageParams.destination`
+- `IntersectEventMessageParams.hierarchy`
+- `intersect_sdk_listen_for_service_event()` and `IntersectService.register_event()`, which take the address as a string instead of a `HierarchyConfig`
+- `get_schema_from_capability_implementations()`, which takes the address as a string instead of a `HierarchyConfig`
+- the message source, which is the first argument of your callback functions
+
 ## 0.9.0
 
 Note that SDK 0.9.0 is completely incompatible with any version <0.9.0 , due to backend message structure changes.
