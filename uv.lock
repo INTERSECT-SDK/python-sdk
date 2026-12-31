@@ -908,7 +908,7 @@ dev = [
 [[package]]
 name = "intersect-sdk-common"
 version = "0.10.0a3"
-source = { git = "https://github.com/INTERSECT-SDK/intersect-python-common.git?branch=30-add-encryption#bc3136f6247175f8c8e9077a19b11e598d92bb69" }
+source = { git = "https://github.com/INTERSECT-SDK/intersect-python-common.git?branch=30-add-encryption#d78cc015722efe425917de018c5f8b223b1af844" }
 dependencies = [
     { name = "cryptography" },
     { name = "minio" },
